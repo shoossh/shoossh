@@ -783,14 +783,3 @@ func parseTestConfig(text string) (*Config, error) {
 	c.Allow = append(c.Allow, rules...)
 	return c, nil
 }
-
-// An allow line in verifier.conf grants nothing, and says so.
-func TestAllowInConfigIgnored(t *testing.T) {
-	c, err := ParseConfig(strings.NewReader("tenant " + tenant + "\naudience a\nallow root " + tenant + ":" + userOID + " " + userUPN + "\nallow bob nonsense\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(c.Allow) != 0 || len(c.Warnings) != 1 || !strings.Contains(c.Warnings[0], "lines 3, 4") || !strings.Contains(c.Warnings[0], DefaultIdentitiesDir) {
-		t.Errorf("allow %v, warnings %q", c.Allow, c.Warnings)
-	}
-}

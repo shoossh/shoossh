@@ -1,2 +1,3 @@
 debian/sudoers.d/shoossh etc/sudoers.d/
 debian/sshd-banner etc/shoossh/
+debian/identities.conf etc/shoossh/authorized_identities.d/

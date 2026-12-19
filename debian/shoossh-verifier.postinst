@@ -39,9 +39,9 @@ write_config() {
 			echo "scope    ssh.login"
 		fi
 		echo
-		echo "# Grants aren't in this file: put allow lines,"
+		echo "# Grants are allow lines in $GRANTS/*.conf:"
 		echo "#   allow <unix-account> <tenant-id>:<object-id> <upn>"
-		echo "# in files of your own in $GRANTS/*.conf."
+		echo "# $GRANTS/identities.conf explains the format."
 		echo "# Users can also list identities allowed to log in as them in"
 		echo "# ~/.shoossh/authorized_identities."
 		if [ -n "$upn_roles" ]; then
@@ -81,15 +81,6 @@ write_config() {
 				echo
 				echo "# Kept from the previous file."
 				echo "$kept"
-			fi
-			# Allow lines are ignored here now, but kept, so that none is
-			# lost: move them to a file in the grants folder.
-			ignored=$(grep -E '^[[:space:]]*allow[[:space:]]' "$CONF" || true)
-			if [ -n "$ignored" ]; then
-				echo
-				echo "# IGNORED: grants don't work in this file. Move these lines to a file"
-				echo "# in $GRANTS/, such as $GRANTS/local.conf."
-				echo "$ignored"
 			fi
 		fi
 		echo
@@ -259,12 +250,9 @@ line 'shoossh status' shows on their computer (Identity: ...) to that
 account's ~/.shoossh/authorized_identities. For root, as root:
   install -d -m 700 /root/.shoossh
   echo '<tenant-id>:<object-id> <upn>' >> /root/.shoossh/authorized_identities
-Or, for any account, add an allow line in a file in $GRANTS/:
-  echo 'allow root <tenant-id>:<object-id> <upn>' >> $GRANTS/local.conf
+Or, for any account, add an allow line to $GRANTS/identities.conf,
+which explains the format, or to a file of your own there.
 EOF
-	fi
-	if grep -Eq '^[[:space:]]*allow[[:space:]]' "$CONF"; then
-		echo "shoossh-verifier: $CONF has allow lines, which are now ignored; move them to a file in $GRANTS/, such as $GRANTS/local.conf." >&2
 	fi
 	;;
 abort-upgrade|abort-remove|abort-deconfigure)

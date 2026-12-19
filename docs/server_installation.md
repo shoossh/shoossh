@@ -91,10 +91,10 @@ Identity:       <tenant-id>:<object-id> alice@example.com
 
 There are two ways to grant access (see [Granting access](../README.md#granting-access)).
 
-**Server-wide**, by the administrator, or by a package or a configuration tool such as Ansible or Puppet. Add an `allow` line for each person and account to a file of your own in `/etc/shoossh/authorized_identities.d/`. Grants don't go in `verifier.conf`: `allow` lines there are ignored, with a warning. Only `*.conf` files are read, and they hold only `allow` lines. A file must be owned by root and not writable by anyone else; otherwise it is skipped, and the log says why:
+**Server-wide**, by the administrator, or by a package or a configuration tool such as Ansible or Puppet. Add an `allow` line for each person and account to `/etc/shoossh/authorized_identities.d/identities.conf`, which the package installs with the format explained in its comments, or to a file of your own in that folder. Only `*.conf` files are read, and they hold only `allow` lines. A file must be owned by root and not writable by anyone else; otherwise it is skipped, and the log says why:
 
 ```
-install -m 644 /dev/stdin /etc/shoossh/authorized_identities.d/local.conf <<'EOF'
+install -m 644 /dev/stdin /etc/shoossh/authorized_identities.d/ops-team.conf <<'EOF'
 allow  root   <tenant-id>:<object-id> alice@example.com
 allow  deploy <tenant-id>:<object-id> bob@example.com
 EOF

@@ -148,3 +148,27 @@ func TestDropInGrant(t *testing.T) {
 		t.Errorf("drop-in grant: %v, %v", res, err)
 	}
 }
+
+// The example drop-in the package installs must hold no grants as
+// shipped, and its example lines must parse once uncommented.
+func TestShippedExample(t *testing.T) {
+	data, err := os.ReadFile("../../debian/identities.conf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &Config{Tenant: "aaaaaaaa-1111-4111-8111-111111111111"}
+	rules, err := c.parseDropIn(strings.NewReader(string(data)), "identities.conf")
+	if err != nil || len(rules) != 0 {
+		t.Fatalf("as shipped: %v, %v", rules, err)
+	}
+	var examples []string
+	for _, l := range strings.Split(string(data), "\n") {
+		if s := strings.TrimSpace(strings.TrimPrefix(l, "#")); strings.HasPrefix(s, "allow ") && strings.Contains(s, "@") {
+			examples = append(examples, s)
+		}
+	}
+	rules, err = c.parseDropIn(strings.NewReader(strings.Join(examples, "\n")), "identities.conf")
+	if err != nil || len(rules) != 2 || !rules[1].Options.PrivilegeRequired {
+		t.Fatalf("examples %q: %v, %v", examples, rules, err)
+	}
+}

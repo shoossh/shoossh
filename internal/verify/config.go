@@ -38,9 +38,6 @@ const DefaultConfigPath = "/etc/shoossh/verifier.conf"
 //	log       /var/log/shoossh.log                         (optional)
 //	cache     /var/cache/shoossh                           (optional)
 //
-// Grants are not in this file: allow lines go in identities_dir (see
-// below), and one here is ignored, with a warning.
-//
 // Every grant is explicit: an Entra user, named by tenant ID and object ID,
 // may log in as a Unix account. There are no grants by name, which can be
 // reassigned, or by role. The tenant line limits which tenant's tokens are
@@ -195,7 +192,6 @@ func LoadConfig(path string) (*Config, error) {
 // ParseConfig parses a configuration and applies defaults.
 func ParseConfig(r io.Reader) (*Config, error) {
 	c := &Config{AuthorizedIdentities: true, IdentitiesHelper: DefaultIdentitiesHelper, IdentitiesDir: DefaultIdentitiesDir}
-	var ignored []string
 	sc := bufio.NewScanner(r)
 	for n := 1; sc.Scan(); n++ {
 		line := sc.Text()
@@ -207,7 +203,7 @@ func ParseConfig(r io.Reader) (*Config, error) {
 			continue
 		}
 		want := 2
-		if len(f) != want && f[0] != "allow" {
+		if len(f) != want {
 			return nil, fmt.Errorf("line %d: %q takes %d value(s)", n, f[0], want-1)
 		}
 		switch f[0] {
@@ -219,10 +215,6 @@ func ParseConfig(r io.Reader) (*Config, error) {
 			c.Clients = append(c.Clients, f[1])
 		case "scope":
 			c.Scope = f[1]
-		case "allow":
-			// Grants live in identities_dir now, apart from the
-			// settings; one here is ignored, with a warning.
-			ignored = append(ignored, strconv.Itoa(n))
 		case "identities_dir":
 			if f[1] != "none" && !strings.HasPrefix(f[1], "/") {
 				return nil, fmt.Errorf("line %d: identities_dir must be an absolute path, or none", n)
@@ -303,13 +295,6 @@ func ParseConfig(r io.Reader) (*Config, error) {
 		return nil, fmt.Errorf("tenant must be the directory (tenant) ID, a GUID; got %q", c.Tenant)
 	}
 	c.Tenant = strings.ToLower(c.Tenant)
-	if len(ignored) > 0 {
-		which := "line"
-		if len(ignored) > 1 {
-			which = "lines"
-		}
-		c.warn("allow lines are ignored in this file (%s %s); grants go in %s/*.conf", which, strings.Join(ignored, ", "), c.IdentitiesDir)
-	}
 	if len(c.Audiences) == 0 {
 		return nil, fmt.Errorf("at least one audience is required")
 	}

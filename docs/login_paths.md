@@ -112,7 +112,7 @@ flowchart LR
 | `AuthorizedKeysFile`: `~/.ssh/authorized_keys` and any system-wide files | `sshd_config`; `dpkg-reconfigure shoossh-verifier` can set it to `none` | bypasses shoossh while on | on |
 | `tenant`, `audience`, `client`, `scope` | `verifier.conf` | token checks | `scope ssh.login` |
 | `require_role` | `verifier.conf` | token checks | none |
-| `allow` lines | `authorized_identities.d/*.conf` (ignored in `verifier.conf`) | grants | none |
+| `allow` lines | `authorized_identities.d/*.conf` | grants | none |
 | `authorized_identities` | `verifier.conf` | grants from `~/.shoossh` | on |
 | `gecos_identities`, `gecos_uid_range` | `verifier.conf` | grants from the directory | off; `UID_MIN`–`UID_MAX` |
 | `upn_change_role` | `verifier.conf` | lets a renamed UPN through | none |

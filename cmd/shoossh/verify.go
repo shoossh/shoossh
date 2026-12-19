@@ -40,8 +40,7 @@ For a certificate whose Entra token is valid, bound to the certificate's key
 and granted a login as <user>, it prints a cert-authority line for sshd.
 
 Grants name an Entra user by tenant ID and object ID: allow lines in
-/etc/shoossh/authorized_identities.d/*.conf (allow lines in the
-configuration file are ignored), and the user's own
+/etc/shoossh/authorized_identities.d/*.conf, and the user's own
 ~/.shoossh/authorized_identities. The verifier never runs as root; it reads
 private home directories through the small shoossh-read-identities helper,
 which sudo lets the shoossh user run. Otherwise it prints nothing. Decisions are logged to stderr and to
