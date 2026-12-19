@@ -1,3 +1,18 @@
+shoossh (0.2.20) unstable; urgency=medium
+
+  * Verifier: grants live in /etc/shoossh/authorized_identities.d/*.conf,
+    so packages can drop identities in without touching verifier.conf.
+    Every grant source is read on every login.
+  * Verifier: allow lines in verifier.conf are ignored, with a warning.
+    On upgrade they are kept under an IGNORED comment: move them into
+    /etc/shoossh/authorized_identities.d/local.conf. The debconf question
+    for a grant is gone.
+  * Verifier: gecos_uid_range limits GECOS grants to a uid range. The
+    default is UID_MIN-UID_MAX from /etc/login.defs, else 1000-59999.
+  * Docs: login and sudo flow charts, showing where each check applies.
+
+ -- David Cureton <david.cureton@dcureton.com>  Sun, 20 Dec 2026 08:41:28 +1100
+
 shoossh (0.2.19) unstable; urgency=medium
 
   * shoossh-sudo: displaces /etc/pam.d/sudo and sudo-i with config-package-dev.
