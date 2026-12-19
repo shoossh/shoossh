@@ -22,11 +22,11 @@ const DefaultConfigPath = "/etc/shoossh/verifier.conf"
 //	audience  <API Application ID URI or application ID>   (repeatable)
 //	client    <client application ID>                      (optional, repeatable)
 //	scope     ssh.login                                    (default ssh.login)
-//	allow     <unix-user> [options] <tenant-id>:<object-id> <upn>  (repeatable)
 //	authorized_identities yes                              (default; or no)
 //	identities_helper /usr/libexec/shoossh/read-identities (default)
 //	identities_dir /etc/shoossh/authorized_identities.d   (default; or none)
 //	gecos_identities no                                    (default; or yes)
+//	gecos_uid_range <min>-[<max>]                          (default UID_MIN-UID_MAX)
 //	require_role <app role>                                (optional, repeatable)
 //	upn_change_role <app role>                             (optional, repeatable)
 //	login_group <group>                                    (optional, repeatable)
@@ -38,10 +38,13 @@ const DefaultConfigPath = "/etc/shoossh/verifier.conf"
 //	log       /var/log/shoossh.log                         (optional)
 //	cache     /var/cache/shoossh                           (optional)
 //
+// Grants are not in this file: allow lines go in identities_dir (see
+// below), and one here is ignored, with a warning.
+//
 // Every grant is explicit: an Entra user, named by tenant ID and object ID,
 // may log in as a Unix account. There are no grants by name, which can be
 // reassigned, or by role. The tenant line limits which tenant's tokens are
-// accepted at all, and an allow line must name that tenant.
+// accepted at all, and a grant must name that tenant.
 //
 // Each grant also names the user's UPN, and the token's UPN must match it:
 // a second check, so a renamed account stops working until its grants are
@@ -49,9 +52,13 @@ const DefaultConfigPath = "/etc/shoossh/verifier.conf"
 // even if its UPN doesn't match, as long as the object ID does: a way to
 // let renamed users in, from Entra, while their grants are fixed.
 //
-// More allow lines can go in *.conf files in identities_dir, so that
-// packages and configuration tools can add grants without editing this
-// file. Those files hold only allow lines. The directory and the files
+// The server's grants are allow lines,
+//
+//	allow <unix-user> [options] <tenant-id>:<object-id> <upn>
+//
+// in *.conf files in identities_dir, so that administrators, packages and
+// configuration tools can each keep their own, apart from the settings.
+// Those files hold only allow lines. The directory and the files
 // must be owned by root and not writable by group or others, and must not
 // be symlinks; a file that breaks these rules, or has an invalid line, is
 // skipped whole, with a warning in the log, and the rest still count.
@@ -77,7 +84,10 @@ const DefaultConfigPath = "/etc/shoossh/verifier.conf"
 // accounts writes it (see GECOSRule). It is a grant like the others, for
 // hosts that trust that directory. Only root may change the other subfield
 // of a local account (chfn -o), but whoever writes the directory decides
-// who may log in, so it is off by default.
+// who may log in, so it is off by default. GECOS grants only count for
+// accounts whose uid is in gecos_uid_range, by default UID_MIN to UID_MAX
+// from /etc/login.defs, else 1000-59999, so the directory can't grant root
+// or a system account; the account's other grants are unaffected.
 //
 // Two restrictions limit which accounts shoossh may log in to at all,
 // whatever the grants say. With login_group, the account must be a member
@@ -113,6 +123,13 @@ type Config struct {
 	Warnings []string
 	// GECOSIdentities turns grants from the account's GECOS field on.
 	GECOSIdentities bool
+	// GECOSUIDs limits GECOS grants to accounts with a uid in the range;
+	// nil means UID_MIN to UID_MAX from login.defs (LoginDefsUIDs),
+	// else DefaultGECOSUIDs: never root or a system account.
+	GECOSUIDs *UIDRange
+	// LoginDefsUIDs is UID_MIN and UID_MAX from /etc/login.defs, filled
+	// in by the caller; 0 where the file doesn't say.
+	LoginDefsUIDs UIDRange
 	// RequireRoles: if set, the token must hold at least one of these app
 	// roles.
 	RequireRoles []string
@@ -178,6 +195,7 @@ func LoadConfig(path string) (*Config, error) {
 // ParseConfig parses a configuration and applies defaults.
 func ParseConfig(r io.Reader) (*Config, error) {
 	c := &Config{AuthorizedIdentities: true, IdentitiesHelper: DefaultIdentitiesHelper, IdentitiesDir: DefaultIdentitiesDir}
+	var ignored []string
 	sc := bufio.NewScanner(r)
 	for n := 1; sc.Scan(); n++ {
 		line := sc.Text()
@@ -202,11 +220,9 @@ func ParseConfig(r io.Reader) (*Config, error) {
 		case "scope":
 			c.Scope = f[1]
 		case "allow":
-			r, err := parseAllow(f, n)
-			if err != nil {
-				return nil, err
-			}
-			c.Allow = append(c.Allow, r)
+			// Grants live in identities_dir now, apart from the
+			// settings; one here is ignored, with a warning.
+			ignored = append(ignored, strconv.Itoa(n))
 		case "identities_dir":
 			if f[1] != "none" && !strings.HasPrefix(f[1], "/") {
 				return nil, fmt.Errorf("line %d: identities_dir must be an absolute path, or none", n)
@@ -230,6 +246,12 @@ func ParseConfig(r io.Reader) (*Config, error) {
 			default:
 				return nil, fmt.Errorf("line %d: gecos_identities is yes or no", n)
 			}
+		case "gecos_uid_range":
+			r, err := parseUIDRange(f[1])
+			if err != nil {
+				return nil, fmt.Errorf("line %d: %v", n, err)
+			}
+			c.GECOSUIDs = &r
 		case "identities_helper":
 			if !strings.HasPrefix(f[1], "/") {
 				return nil, fmt.Errorf("line %d: identities_helper must be an absolute path", n)
@@ -281,10 +303,12 @@ func ParseConfig(r io.Reader) (*Config, error) {
 		return nil, fmt.Errorf("tenant must be the directory (tenant) ID, a GUID; got %q", c.Tenant)
 	}
 	c.Tenant = strings.ToLower(c.Tenant)
-	for _, r := range c.Allow {
-		if err := c.checkTenant(r); err != nil {
-			return nil, err
+	if len(ignored) > 0 {
+		which := "line"
+		if len(ignored) > 1 {
+			which = "lines"
 		}
+		c.warn("allow lines are ignored in this file (%s %s); grants go in %s/*.conf", which, strings.Join(ignored, ", "), c.IdentitiesDir)
 	}
 	if len(c.Audiences) == 0 {
 		return nil, fmt.Errorf("at least one audience is required")
@@ -340,6 +364,66 @@ func parseAllow(f []string, n int) (Rule, error) {
 		return Rule{}, fmt.Errorf("line %d: %q is not a UPN, such as alice@example.com", n, f[3])
 	}
 	return Rule{Principal: f[1], Options: opts, Identity: id, UPN: f[3], Line: n}, nil
+}
+
+// UIDRange is a range of uids, both ends included; Max 0 means no limit.
+type UIDRange struct{ Min, Max int }
+
+func (r UIDRange) String() string {
+	if r.Max == 0 {
+		return fmt.Sprintf("%d-", r.Min)
+	}
+	return fmt.Sprintf("%d-%d", r.Min, r.Max)
+}
+
+// parseUIDRange parses <min>-<max>, or <min>- for no upper limit.
+func parseUIDRange(s string) (UIDRange, error) {
+	bad := fmt.Errorf("gecos_uid_range takes <min>-<max> or <min>-, such as 10000-59999; got %q", s)
+	lo, hi, ok := strings.Cut(s, "-")
+	if !ok {
+		return UIDRange{}, bad
+	}
+	var r UIDRange
+	var err error
+	if r.Min, err = strconv.Atoi(lo); err != nil || r.Min < 0 {
+		return UIDRange{}, bad
+	}
+	if hi != "" {
+		if r.Max, err = strconv.Atoi(hi); err != nil || r.Max < r.Min || r.Max == 0 {
+			return UIDRange{}, bad
+		}
+	}
+	return r, nil
+}
+
+// DefaultGECOSUIDs is the uids GECOS grants count for where login.defs
+// doesn't say: Debian's ordinary users, without root, system accounts or
+// nobody.
+var DefaultGECOSUIDs = UIDRange{Min: 1000, Max: 59999}
+
+// GECOSRange is the uids GECOS grants count for: gecos_uid_range, else
+// UID_MIN to UID_MAX from login.defs, each end falling back to
+// DefaultGECOSUIDs.
+func (c *Config) GECOSRange() UIDRange {
+	if c.GECOSUIDs != nil {
+		return *c.GECOSUIDs
+	}
+	r := DefaultGECOSUIDs
+	if c.LoginDefsUIDs.Min > 0 {
+		r.Min = c.LoginDefsUIDs.Min
+	}
+	if c.LoginDefsUIDs.Max > 0 {
+		r.Max = c.LoginDefsUIDs.Max
+	}
+	if r.Max < r.Min {
+		return DefaultGECOSUIDs
+	}
+	return r
+}
+
+// Contains reports whether uid is in the range.
+func (r UIDRange) Contains(uid int) bool {
+	return uid >= r.Min && (r.Max == 0 || uid <= r.Max)
 }
 
 // checkTenant refuses a grant for another tenant than the verifier's.

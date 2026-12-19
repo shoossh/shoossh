@@ -75,7 +75,7 @@ type Result struct {
 	Identity Identity
 	Name     string // the token's UPN: checked against the grant's, never a grant itself
 	Expires  time.Time
-	// Rule says which grant let the user in, for the log: the config's
+	// Rule says which grant let the user in, for the log: a drop-in's
 	// allow line, or file:line of the user's authorized_identities.
 	Rule string
 	// Note is set when the UPN didn't match but an upn_change_role let the
@@ -256,7 +256,8 @@ func (v *Verifier) verifyToken(ctx context.Context, token string) (*Claims, erro
 	return &c, nil
 }
 
-// grant is an allow line or a line of the user's file, for matching.
+// grant is a drop-in's allow line or a line of the user's file, for
+// matching.
 type grant struct {
 	opts   authid.Options
 	id     Identity
@@ -266,7 +267,7 @@ type grant struct {
 }
 
 // allowed returns the grant that lets the token's identity log in as user:
-// an allow line of the configuration, or a line of the user's own
+// an allow line of a drop-in file, or a line of the user's own
 // authorized_identities file. The tenant ID and object ID must match, and
 // so must the UPN, unless the token holds an upn_change_role. note says
 // when a role let a mismatched UPN through.
@@ -277,10 +278,7 @@ func (v *Verifier) allowed(user string, c *Claims, upn string) (rule, where, not
 		if r.Principal == user {
 			where := r.File
 			if where == "" {
-				where = v.Config.Path
-			}
-			if where == "" {
-				where = "verifier.conf"
+				where = "allow line"
 			}
 			text := "allow " + user + " "
 			if o := r.Options.String(); o != "" {

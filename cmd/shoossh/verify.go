@@ -39,10 +39,12 @@ says where each login came from.
 For a certificate whose Entra token is valid, bound to the certificate's key
 and granted a login as <user>, it prints a cert-authority line for sshd.
 
-Grants name an Entra user by tenant ID and object ID: allow lines in the
-configuration and in /etc/shoossh/authorized_identities.d/*.conf, and the
-user's own ~/.shoossh/authorized_identities. The verifier never runs as root; it reads private home directories through the
-small shoossh-read-identities helper, which sudo lets the shoossh user run. Otherwise it prints nothing. Decisions are logged to stderr and to
+Grants name an Entra user by tenant ID and object ID: allow lines in
+/etc/shoossh/authorized_identities.d/*.conf (allow lines in the
+configuration file are ignored), and the user's own
+~/.shoossh/authorized_identities. The verifier never runs as root; it reads
+private home directories through the small shoossh-read-identities helper,
+which sudo lets the shoossh user run. Otherwise it prints nothing. Decisions are logged to stderr and to
 the log file named in the configuration.
 
 With --check-config, it only reads the configuration and reports any error.`,
@@ -209,15 +211,16 @@ func printConfigSummary(out io.Writer, path string, c *verify.Config) {
 		fmt.Fprintln(out, "  UPN check:  on, with no upn_change_role to relax it")
 	}
 	if c.IdentitiesDir == "none" {
-		fmt.Fprintln(out, "  drop-ins:   off")
+		fmt.Fprintln(out, "  grants:     off (identities_dir none)")
 	} else {
-		fmt.Fprintf(out, "  drop-ins:   allow lines in %s/*.conf\n", c.IdentitiesDir)
+		fmt.Fprintf(out, "  grants:     allow lines in %s/*.conf\n", c.IdentitiesDir)
 	}
 	for _, w := range c.Warnings {
 		fmt.Fprintf(out, "  warning:    %s\n", w)
 	}
 	if c.GECOSIdentities {
-		fmt.Fprintln(out, "  GECOS:      grants from tid= oid= upn= in each account's GECOS other field")
+		fillLoginDefs(c)
+		fmt.Fprintf(out, "  GECOS:      grants from tid= oid= upn= in each account's GECOS other field, for uids %s\n", c.GECOSRange())
 	}
 	if c.AuthorizedIdentities {
 		fmt.Fprintf(out, "  per-user:   ~/.shoossh/authorized_identities, read through sudo %s\n", c.IdentitiesHelper)
@@ -248,6 +251,13 @@ func gecosRule(cfg *verify.Config, user string) (*verify.UserRule, string) {
 	if err != nil {
 		return nil, "GECOS: " + err.Error()
 	}
+	fillLoginDefs(cfg)
+	if r := cfg.GECOSRange(); !r.Contains(e.UID) {
+		if _, ok, _ := verify.GECOSRule(user, e.GECOS); ok {
+			return nil, fmt.Sprintf("the GECOS grant of %s is ignored: its uid %d is outside gecos_uid_range %s", user, e.UID, r)
+		}
+		return nil, ""
+	}
 	rule, ok, err := verify.GECOSRule(user, e.GECOS)
 	switch {
 	case err != nil:
@@ -263,14 +273,27 @@ func gecosRule(cfg *verify.Config, user string) (*verify.UserRule, string) {
 // loginDefs is where UID_MIN comes from; a variable for tests.
 var loginDefs = "/etc/login.defs"
 
-// lookupAccount finds the uid and groups of the account being logged in
-// as, for login_group and privileged_role, and fills in UID_MIN.
-func lookupAccount(cfg *verify.Config, user string) (*verify.Account, error) {
+// fillUIDMin takes UID_MIN from login.defs, unless the configuration set
+// privileged_uid_below.
+func fillUIDMin(cfg *verify.Config) {
 	if cfg.UIDMin == 0 {
 		if uid, ok := authid.UIDMin(loginDefs); ok {
 			cfg.UIDMin = uid
 		}
 	}
+}
+
+// fillLoginDefs takes UID_MIN and UID_MAX from login.defs, for the
+// default gecos_uid_range.
+func fillLoginDefs(cfg *verify.Config) {
+	cfg.LoginDefsUIDs.Min, _ = authid.UIDMin(loginDefs)
+	cfg.LoginDefsUIDs.Max, _ = authid.UIDMax(loginDefs)
+}
+
+// lookupAccount finds the uid and groups of the account being logged in
+// as, for login_group and privileged_role, and fills in UID_MIN.
+func lookupAccount(cfg *verify.Config, user string) (*verify.Account, error) {
+	fillUIDMin(cfg)
 	_, uid, err := authid.Lookup(user)
 	if err != nil {
 		return nil, err

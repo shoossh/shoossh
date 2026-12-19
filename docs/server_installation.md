@@ -89,23 +89,19 @@ Nobody can log in until the server has a grant for them. A grant names one perso
 Identity:       <tenant-id>:<object-id> alice@example.com
 ```
 
-There are three ways to grant access (see [Granting access](../README.md#granting-access)).
+There are two ways to grant access (see [Granting access](../README.md#granting-access)).
 
-**Server-wide**, by the administrator. Add an `allow` line to `/etc/shoossh/verifier.conf` for each person and account:
+**Server-wide**, by the administrator, or by a package or a configuration tool such as Ansible or Puppet. Add an `allow` line for each person and account to a file of your own in `/etc/shoossh/authorized_identities.d/`. Grants don't go in `verifier.conf`: `allow` lines there are ignored, with a warning. Only `*.conf` files are read, and they hold only `allow` lines. A file must be owned by root and not writable by anyone else; otherwise it is skipped, and the log says why:
 
 ```
+install -m 644 /dev/stdin /etc/shoossh/authorized_identities.d/local.conf <<'EOF'
 allow  root   <tenant-id>:<object-id> alice@example.com
-allow  deploy <tenant-id>:<object-id> bob@example.com
-```
-
-**Server-wide, from a package or configuration tool.** Rather than editing `verifier.conf`, a package, or Ansible, Puppet and the like, can put its `allow` lines in a file of its own in `/etc/shoossh/authorized_identities.d/`. Only `*.conf` files are read, and they hold only `allow` lines. The file must be owned by root and not writable by anyone else; otherwise it is skipped, and the log says why:
-
-```
-install -m 644 /dev/stdin /etc/shoossh/authorized_identities.d/ops-team.conf <<'EOF'
 allow  deploy <tenant-id>:<object-id> bob@example.com
 EOF
 shoossh verify --check-config
 ```
+
+Each tool can keep its own file, such as `ops-team.conf`, so none overwrites another's grants.
 
 **Per account**, by the account's owner. Add the person's identity line to that account's `~/.shoossh/authorized_identities`. For root, as root:
 

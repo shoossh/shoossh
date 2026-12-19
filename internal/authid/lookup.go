@@ -112,13 +112,24 @@ func Groups(name string) ([]string, error) {
 // UIDMin reads UID_MIN from a login.defs file: the first ordinary user's
 // uid. ok is false if the file or the setting is missing.
 func UIDMin(loginDefs string) (uid int, ok bool) {
+	return loginDefsUID(loginDefs, "UID_MIN")
+}
+
+// UIDMax reads UID_MAX from a login.defs file: the last ordinary user's
+// uid. ok is false if the file or the setting is missing.
+func UIDMax(loginDefs string) (uid int, ok bool) {
+	return loginDefsUID(loginDefs, "UID_MAX")
+}
+
+// loginDefsUID reads a positive number from a login.defs file.
+func loginDefsUID(loginDefs, key string) (uid int, ok bool) {
 	data, err := os.ReadFile(loginDefs)
 	if err != nil {
 		return 0, false
 	}
 	for _, line := range strings.Split(string(data), "\n") {
 		f := strings.Fields(line)
-		if len(f) >= 2 && f[0] == "UID_MIN" {
+		if len(f) >= 2 && f[0] == key {
 			if n, err := strconv.Atoi(f[1]); err == nil && n > 0 {
 				return n, true
 			}

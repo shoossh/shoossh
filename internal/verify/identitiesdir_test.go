@@ -24,8 +24,8 @@ func dropInConfig(t *testing.T, files map[string]string) (*Config, string) {
 			t.Fatal(err)
 		}
 	}
-	c, err := ParseConfig(strings.NewReader("tenant " + tenant + "\naudience " + apiURI +
-		"\nallow root " + tenant + ":" + userOID + " " + userUPN + "\nidentities_dir " + dir + "\n"))
+	c, err := parseTestConfig("tenant " + tenant + "\naudience " + apiURI +
+		"\nallow root " + tenant + ":" + userOID + " " + userUPN + "\nidentities_dir " + dir + "\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,8 +62,8 @@ func TestIdentitiesDir(t *testing.T) {
 	if !c.Allow[2].Options.PrivilegeRequired || c.Allow[2].Line != 4 {
 		t.Errorf("bob: %+v", c.Allow[2])
 	}
-	if c.Allow[0].File != "" {
-		t.Errorf("root's grant is from %q, not the configuration", c.Allow[0].File)
+	if c.Allow[0].File != testDropIn {
+		t.Errorf("root's grant is from %q", c.Allow[0].File)
 	}
 	warnings := strings.Join(c.Warnings, "\n")
 	for _, want := range []string{

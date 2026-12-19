@@ -13,13 +13,13 @@ SSHD_DIR=/etc/ssh/sshd_config.d
 DROPIN=$SSHD_DIR/shoossh.conf
 BANNER=$CONF_DIR/sshd-banner
 MARKER="# Managed by shoossh-verifier"
+GRANTS=/etc/shoossh/authorized_identities.d
 
 # write_config FILE: the verifier configuration from the debconf answers.
 write_config() {
 	db_get shoossh-verifier/tenant;        tenant=$RET
 	db_get shoossh-verifier/audiences;     audiences=$RET
 	db_get shoossh-verifier/clients;       clients=$RET
-	db_get shoossh-verifier/allow;         allow=$RET
 	db_get shoossh-verifier/require_roles; roles=$RET
 	db_get shoossh-verifier/upn_change_roles; upn_roles=$RET
 	db_get shoossh-verifier/login_groups;  login_groups=$RET
@@ -39,19 +39,11 @@ write_config() {
 			echo "scope    ssh.login"
 		fi
 		echo
-		echo "# allow <unix-account> <tenant-id>:<object-id> <upn>. Users can also list"
-		echo "# identities allowed to log in as them in ~/.shoossh/authorized_identities."
-		echo "# Packages and configuration tools can add allow lines in files of their"
-		echo "# own, in /etc/shoossh/authorized_identities.d/*.conf."
-		echo "$allow" | tr ',' '\n' | while IFS= read -r rule; do
-			rule=$(echo "$rule" | tr -d '[:space:]')
-			if [ -n "$rule" ]; then
-				# account=<tenant>:<object>:<upn>
-				identity=${rule#*=}
-				upn=${identity#*:*:}
-				echo "allow    ${rule%%=*} ${identity%:"$upn"} $upn"
-			fi
-		done
+		echo "# Grants aren't in this file: put allow lines,"
+		echo "#   allow <unix-account> <tenant-id>:<object-id> <upn>"
+		echo "# in files of your own in $GRANTS/*.conf."
+		echo "# Users can also list identities allowed to log in as them in"
+		echo "# ~/.shoossh/authorized_identities."
 		if [ -n "$upn_roles" ]; then
 			echo
 			echo "# Tokens holding one of these app roles may log in with a UPN that"
@@ -84,13 +76,20 @@ write_config() {
 		fi
 		# Settings the questions don't cover, kept from the current file.
 		if [ -r "$CONF" ]; then
-			# Grants with options, such as privilege="required", are kept as
-			# they are: the allow question only carries plain grants.
-			kept=$(grep -E '^[[:space:]]*((privileged_group|privileged_user|privileged_uid_below|authorized_identities|identities_helper|identities_dir|gecos_identities|issuer|jwks_uri|scope)[[:space:]]|allow[[:space:]]+[^[:space:]]+[[:space:]]+[^[:space:]#]*=)' "$CONF" | grep -Ev '^[[:space:]]*scope[[:space:]]+ssh\.login[[:space:]]*(#.*)?$' || true)
+			kept=$(grep -E '^[[:space:]]*(privileged_group|privileged_user|privileged_uid_below|authorized_identities|identities_helper|identities_dir|gecos_identities|gecos_uid_range|issuer|jwks_uri|scope)[[:space:]]' "$CONF" | grep -Ev '^[[:space:]]*scope[[:space:]]+ssh\.login[[:space:]]*(#.*)?$' || true)
 			if [ -n "$kept" ]; then
 				echo
 				echo "# Kept from the previous file."
 				echo "$kept"
+			fi
+			# Allow lines are ignored here now, but kept, so that none is
+			# lost: move them to a file in the grants folder.
+			ignored=$(grep -E '^[[:space:]]*allow[[:space:]]' "$CONF" || true)
+			if [ -n "$ignored" ]; then
+				echo
+				echo "# IGNORED: grants don't work in this file. Move these lines to a file"
+				echo "# in $GRANTS/, such as $GRANTS/local.conf."
+				echo "$ignored"
 			fi
 		fi
 		echo
@@ -234,8 +233,7 @@ configure)
 	if ! problem=$("$SHOOSSH" verify --check-config --config "$new" 2>&1); then
 		echo "shoossh-verifier: the new configuration isn't valid, so $CONF was left as it was:" >&2
 		echo "  $problem" >&2
-		echo "If it's an allow line, fix it in $CONF (allow <account> <tenant-id>:<object-id> <upn>);" >&2
-		echo "otherwise run 'dpkg-reconfigure shoossh-verifier'." >&2
+		echo "Run 'dpkg-reconfigure shoossh-verifier' to fix it." >&2
 		unconfigure_sshd
 		exit 0
 	fi
@@ -261,7 +259,12 @@ line 'shoossh status' shows on their computer (Identity: ...) to that
 account's ~/.shoossh/authorized_identities. For root, as root:
   install -d -m 700 /root/.shoossh
   echo '<tenant-id>:<object-id> <upn>' >> /root/.shoossh/authorized_identities
+Or, for any account, add an allow line in a file in $GRANTS/:
+  echo 'allow root <tenant-id>:<object-id> <upn>' >> $GRANTS/local.conf
 EOF
+	fi
+	if grep -Eq '^[[:space:]]*allow[[:space:]]' "$CONF"; then
+		echo "shoossh-verifier: $CONF has allow lines, which are now ignored; move them to a file in $GRANTS/, such as $GRANTS/local.conf." >&2
 	fi
 	;;
 abort-upgrade|abort-remove|abort-deconfigure)

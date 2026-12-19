@@ -82,8 +82,14 @@ func (c *Config) readDropIn(path string, owner int) ([]Rule, error) {
 		return nil, err
 	}
 	defer f.Close()
+	return c.parseDropIn(io.LimitReader(f, maxDropIn), path)
+}
+
+// parseDropIn parses a drop-in file's allow lines; any invalid line, or
+// any other directive, makes it fail whole.
+func (c *Config) parseDropIn(r io.Reader, path string) ([]Rule, error) {
 	var rules []Rule
-	sc := bufio.NewScanner(io.LimitReader(f, maxDropIn))
+	sc := bufio.NewScanner(r)
 	for n := 1; sc.Scan(); n++ {
 		line := sc.Text()
 		if i := strings.IndexByte(line, '#'); i >= 0 {

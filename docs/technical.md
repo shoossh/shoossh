@@ -274,7 +274,7 @@ dpkg-buildpackage -us -uc -b
 sudo apt install ../shoossh_<version>_amd64.deb ../shoossh-verifier_<version>_all.deb
 ```
 
-`shoossh` installs the program as `/usr/bin/shoossh`. `shoossh-verifier` asks about the host: the Entra tenant ID, the API's audiences, optionally the allowed client app IDs, any required app roles, the role that relaxes the UPN check, the login group, the role privileged accounts need, and whether to keep accepting keys in `authorized_keys`. It doesn't ask who may log in: that's up to each account's `~/.shoossh/authorized_identities` (see below), or `allow` lines you add to `verifier.conf` yourself. It checks each answer and asks again if one is invalid. Then it:
+`shoossh` installs the program as `/usr/bin/shoossh`. `shoossh-verifier` asks about the host: the Entra tenant ID, the API's audiences, optionally the allowed client app IDs, any required app roles, the role that relaxes the UPN check, the login group, the role privileged accounts need, and whether to keep accepting keys in `authorized_keys`. It doesn't ask who may log in: that's up to each account's `~/.shoossh/authorized_identities`, or `allow` lines you add in `/etc/shoossh/authorized_identities.d/` (see below). It checks each answer and asks again if one is invalid. Then it:
 
 - creates the `shoossh` system user, the `shoossh-users` group, `/var/cache/shoossh` and `/var/log/shoossh.log` (rotated weekly);
 - installs `/etc/sudoers.d/shoossh`, which lets the verifier run the small `read-identities` helper as root, for users' `authorized_identities` files (see below);
@@ -282,7 +282,7 @@ sudo apt install ../shoossh_<version>_amd64.deb ../shoossh-verifier_<version>_al
 - adds `/etc/ssh/sshd_config.d/shoossh.conf` (the `AuthorizedKeysCommand`, and `PermitUserEnvironment` for the `SHOOSSH_*` variables) and reloads `sshd`, if you agree. It doesn't add it if `sshd` already has another `AuthorizedKeysCommand`, because `sshd` uses only the first one and this would silently replace it. It removes it again if `sshd -t` rejects the result. Removing the package takes it out.
 - if you choose not to keep `authorized_keys`, adds `AuthorizedKeysFile none` to that file, for every account including root, so shoossh is the only way to log in with a key. `sshd` checks `authorized_keys` before it asks shoossh, so while it's on, a key there gets in without Entra, grants, roles or a log entry. It also adds a login `Banner` saying keys in `authorized_keys` aren't used here, because `sshd` can't explain a refused key itself: the banner is the only text a client sees before logging in. The text is in `/etc/shoossh/sshd-banner`, which you can edit; a banner `sshd` already shows is kept instead. `sshd` uses the first `AuthorizedKeysFile` it reads, so the package checks with `sshd -T` afterwards and says so if another setting still wins. Passwords and other login methods aren't changed. Test shoossh logins first, for example with `shoossh-sshd-test` below, so you don't lock yourself out.
 
-Run `sudo dpkg-reconfigure shoossh-verifier` to change the answers; `allow` lines already in `verifier.conf` are kept. To set up many hosts without questions, preseed the answers before installing:
+Run `sudo dpkg-reconfigure shoossh-verifier` to change the answers. To set up many hosts without questions, preseed the answers before installing:
 
 ```
 shoossh-verifier shoossh-verifier/tenant string <directory-tenant-id>
@@ -302,7 +302,7 @@ sudo debconf-set-selections answers.txt
 sudo DEBIAN_FRONTEND=noninteractive apt install ./dist/shoossh*.deb
 ```
 
-For central grants on every host, the `allow` answer can be preseeded too, though it's never asked: a comma-separated list of `account=<tenant-id>:<object-id>:<upn>`. Without a tenant ID, the package installs but configures nothing, and says so. An existing `verifier.conf` takes precedence over preseeded answers. Purging the package removes its configuration, cache and log, but keeps the `shoossh` user, as Debian packages usually do.
+For central grants on every host, install a file of `allow` lines in `/etc/shoossh/authorized_identities.d/`, from your configuration tool or a package of your own. Without a tenant ID, the package installs but configures nothing, and says so. An existing `verifier.conf` takes precedence over preseeded answers. Purging the package removes its configuration, cache and log, but keeps the `shoossh` user, as Debian packages usually do.
 
 **Trying it without risking your access.** `shoossh-sshd-test` runs a second sshd on port 2222 that accepts only shoossh logins, and leaves the main sshd on port 22 alone. Install it alongside `shoossh-verifier`, and answer **No** to "Configure sshd to use the shoossh verifier?", so port 22 isn't changed either:
 
@@ -333,11 +333,7 @@ audience <api-application-id>              # the API's application ID (v2 tokens
 client   <client-application-id>           # optional: only accept tokens issued to shoossh
 scope    ssh.login                         # the default
 
-# allow <unix-user> [privilege="required"] <tenant-id>:<object-id> <upn>; 'shoossh status' shows a user's
-allow    root   <directory-tenant-id>:<your-object-id> you@example.com
-allow    alice  <directory-tenant-id>:<alice's-object-id> alice@example.com
-
-# more allow lines can go in /etc/shoossh/authorized_identities.d/*.conf (see below)
+# grants go in /etc/shoossh/authorized_identities.d/*.conf, not here (see below)
 
 # optional: tokens holding this app role may log in with a changed UPN
 upn_change_role SSH.UPNChange
@@ -394,15 +390,17 @@ Identity:       <tenant-id>:<object-id> you@example.com
 
 **The UPN is checked too.** Each grant also names the user's UPN, and the token's UPN must match it, ignoring case. The object ID is what grants the login; the UPN is a second check, so if an account is renamed, its grants stop working until someone updates them, and the log says exactly why. For the case where a rename is expected, `upn_change_role <app role>` (repeatable) names an Entra app role, such as `SSH.UPNChange`: a token holding it may log in with a UPN that doesn't match, as long as the object ID does. So when someone's UPN changes, assign them that role in Entra, and they can log in everywhere straight away, with each such login logged as a `NOTE`. Fix their grants, then remove the role. The role never lets anyone in by itself. v1 access tokens carry `upn`; for v2 tokens, the verifier uses `preferred_username` unless you add the `upn` optional claim to the API's token configuration.
 
-**Drop-in grants.** Packages and configuration tools can add `allow` lines without touching `verifier.conf`, in files of their own in `/etc/shoossh/authorized_identities.d/`, which `shoossh-verifier` creates:
+**The server's grants.** Grants for any account go in `allow` lines, in files of their own in `/etc/shoossh/authorized_identities.d/`, which `shoossh-verifier` creates. Administrators, packages and configuration tools can each keep their own file, so none overwrites another's grants, and none touches `verifier.conf`. `allow` lines in `verifier.conf` itself are ignored, with a warning in the log and from `--check-config`; the package keeps any it finds there, under an `IGNORED` heading, so you can move them.
 
 ```
-# /etc/shoossh/authorized_identities.d/ops-team.conf
+# /etc/shoossh/authorized_identities.d/local.conf
+# allow <unix-user> [privilege="required"] <tenant-id>:<object-id> <upn>; 'shoossh status' shows a user's
+allow root   <tenant-id>:<your-object-id> you@example.com
 allow deploy <tenant-id>:<object-id> bob@example.com
 allow root privilege="required" <tenant-id>:<object-id> alice@example.com
 ```
 
-Only files named `*.conf` are read, in name order; names starting with a dot are skipped, and so are dpkg's leftovers such as `ops-team.conf.dpkg-old`. The files hold `allow` lines only, in the same form as in `verifier.conf`, and must name the verifier's tenant. The folder and each file must be owned by root and not writable by group or others, and neither may be a symlink. A file that breaks a rule or has an invalid line is skipped whole, and the rest still count: a bad drop-in can't stop logins that other grants allow, and never leaves a grant half read. The log says why on each login, and `shoossh verify --check-config` lists the drop-in grants and the warnings. The log and `SHOOSSH_GRANT` name a drop-in grant by its file and line. `identities_dir <folder>` in `verifier.conf` reads another folder, and `identities_dir none` turns drop-ins off.
+Only files named `*.conf` are read, in name order; names starting with a dot are skipped, and so are dpkg's leftovers such as `local.conf.dpkg-old`. The files hold `allow` lines only, and must name the verifier's tenant. The folder and each file must be owned by root and not writable by group or others, and neither may be a symlink. A file that breaks a rule or has an invalid line is skipped whole, and the rest still count: a bad drop-in can't stop logins that other grants allow, and never leaves a grant half read. The log says why on each login, and `shoossh verify --check-config` lists the drop-in grants and the warnings. The log and `SHOOSSH_GRANT` name a drop-in grant by its file and line. `identities_dir <folder>` in `verifier.conf` reads another folder, and `identities_dir none` turns these grants off.
 
 **Users' own grants.** Like `authorized_keys`, a user can list who may log in as them in `~/.shoossh/authorized_identities` on the host, one identity and UPN per line, with an optional comment after them:
 
@@ -418,7 +416,7 @@ privilege="required" <tenant-id>:<object-id> you@example.com
 allow deploy privilege="required" <tenant-id>:<object-id> bob@example.com
 ```
 
-A login through such a grant counts as privileged whatever the account (`privileged="the grant requires privileged access"` in the log). It needs the privileged certificate: the `privileged_principal`, or `shoossh-privileged` on hosts that don't set one, so the option never quietly does nothing. It also needs a role from `privileged_role`, if the host sets it. If any of a person's grants for an account has the option, it applies whichever grant lets them in, so a second, plain grant can't get round it. Options only narrow a grant. An unknown option or value makes the line invalid: `verifier.conf` fails its check, and a line in `authorized_identities` is skipped, so a typo never leaves a grant wider than meant. The package keeps `allow` lines with options as they are when it rewrites `verifier.conf`.
+A login through such a grant counts as privileged whatever the account (`privileged="the grant requires privileged access"` in the log). It needs the privileged certificate: the `privileged_principal`, or `shoossh-privileged` on hosts that don't set one, so the option never quietly does nothing. It also needs a role from `privileged_role`, if the host sets it. If any of a person's grants for an account has the option, it applies whichever grant lets them in, so a second, plain grant can't get round it. Options only narrow a grant. An unknown option or value makes the line invalid: the file in `authorized_identities.d` is skipped whole, and a line in `authorized_identities` is skipped, so a typo never leaves a grant wider than meant.
 
 The rules are those of `sshd`'s `StrictModes`: the home folder, `.shoossh` and the file must be owned by the user or root and not writable by group or others, and `.shoossh` and the file can't be symlinks. Otherwise the file is ignored, and the log says why. Lines that aren't identities are skipped and reported by line number, without their contents. `authorized_identities no` in `verifier.conf` turns these files off.
 
@@ -430,7 +428,9 @@ The verifier never runs as root; it refuses to. Home folders are often private (
 alice:x:1001:1001:Alice Example,,,,tid=<tenant-id> oid=<object-id> upn=alice@example.com:/home/alice:/bin/bash
 ```
 
-The three words can come in any order, among others, which are ignored. Like any grant it needs the identity and the UPN, and the token's UPN must match unless it holds an `upn_change_role`. A mapping that lacks one of them, names one twice, or names another tenant grants nothing, and the log says why. The log and `SHOOSSH_GRANT` name it as `GECOS of alice`. Whoever writes the directory decides who may log in, so turn it on only on hosts that trust it. Only root can change a local account's other subfield (`chfn -o`), and `dpkg-reconfigure shoossh-verifier` keeps the setting. As with the files above, the verifier looks the account up only once the token has passed.
+The three words can come in any order, among others, which are ignored. Like any grant it needs the identity and the UPN, and the token's UPN must match unless it holds an `upn_change_role`. A mapping that lacks one of them, names one twice, or names another tenant grants nothing, and the log says why. The log and `SHOOSSH_GRANT` name it as `GECOS of alice`. Whoever writes the directory decides who may log in, so turn it on only on hosts that trust it. Only root can change a local account's other subfield (`chfn -o`), and `dpkg-reconfigure shoossh-verifier` keeps these settings. As with the files above, the verifier looks the account up only once the token has passed.
+
+GECOS grants only count for accounts whose uid is in `gecos_uid_range`. By default that's the server's range for ordinary users, `UID_MIN` to `UID_MAX` from `/etc/login.defs` (1000-60000 on Debian), or 1000-59999 where the file doesn't say. So the directory can't grant root, a system account or `nobody`, even if an entry for one carries a mapping. Set the range to the uids the directory hands out to narrow it further, such as `gecos_uid_range 100000-199999`, or `gecos_uid_range 100000-` for no upper limit. An account outside the range keeps its other grants; only the GECOS one is ignored, and the log says so.
 
 **Limiting which accounts shoossh can reach.** Two optional settings apply before any grant counts, so a grant alone can't reach an account the host hasn't opened up:
 

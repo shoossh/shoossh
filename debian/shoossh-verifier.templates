@@ -26,15 +26,6 @@ Description: Allowed client application IDs (optional):
  API. Separate several with spaces. Leave
  this empty to accept tokens issued to any client app.
 
-Template: shoossh-verifier/allow
-Type: string
-Default:
-Description: for internal use: grants carried over from verifier.conf
- Never asked. Grants are made in users' ~/.shoossh/authorized_identities
- files, or by adding allow lines to /etc/shoossh/verifier.conf, which are
- kept when the package is reconfigured. It can be preseeded, as
- <unix-account>=<tenant-id>:<object-id>:<upn>, separated by commas.
-
 Template: shoossh-verifier/require_roles
 Type: string
 Default:

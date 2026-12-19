@@ -154,6 +154,9 @@ func TestGroupsAndUIDMin(t *testing.T) {
 	if uid, ok := UIDMin(defs); !ok || uid != 500 {
 		t.Errorf("UIDMin = %d, %v", uid, ok)
 	}
+	if uid, ok := UIDMax(defs); !ok || uid != 60000 {
+		t.Errorf("UIDMax = %d, %v", uid, ok)
+	}
 	if _, ok := UIDMin(filepath.Join(t.TempDir(), "missing")); ok {
 		t.Error("UIDMin of a missing file")
 	}

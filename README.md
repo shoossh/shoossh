@@ -38,10 +38,10 @@ The only trust is between Entra and the server (the amber arrow). Nothing your c
 
 Nobody can log in until a server has a grant for them. A grant names one person, by their permanent Entra identity rather than a name that could be reused, and the account they may use. `root` is an account like any other.
 
-- **System-wide grants**, managed by the server's administrator, cover any account on the server. Packages and configuration tools can add their own in `/etc/shoossh/authorized_identities.d/`, without editing shoossh's configuration.
+- **System-wide grants**, in files in `/etc/shoossh/authorized_identities.d/`, cover any account on the server. The administrator, packages and configuration tools can each keep their own file, apart from shoossh's configuration.
 - **User-managed grants** let people manage access to their own account, as they do today with `~/.ssh/authorized_keys`. An administrator can turn these off.
 
-A server can also require an Entra app role on top of any grant, and limit which accounts shoossh may reach. shoossh only adds checks: `sshd`'s own rules, such as `PermitRootLogin`, `AllowUsers` and `DenyGroups`, still apply. [Installing the server](docs/server_installation.md#3-grant-access) shows how.
+A server can also require an Entra app role on top of any grant, and limit which accounts shoossh may reach. shoossh only adds checks: `sshd`'s own rules, such as `PermitRootLogin`, `AllowUsers` and `DenyGroups`, still apply. [Installing the server](docs/server_installation.md#3-grant-access) shows how. [SSH login paths](docs/login_paths.md) charts every way in over SSH, and which setting applies where.
 
 ## Privileged access
 
@@ -61,7 +61,7 @@ Membership of `sudo`, `wheel` or `adm` doesn't count by default: what an account
 - **An Entra app role**, such as `SSH.Privileged`, as well as the grant. It's assigned per person, so it can be time-limited with Privileged Identity Management and withdrawn everywhere at once.
 - **The person's OK.** Their shoossh asks with a pop-up for each request, such as *Log in as root on web1, with privileged access*. When there's a lot to do, they can switch privileged access on in the tray for 15 minutes, 1 hour or 4 hours, and it stops asking until then. Settings, or the organisation's policy, can instead make it always ask, or refuse privileged requests outright.
 
-If shoossh can't approve a `sudo` request, `sudo` asks for the password as before, so installing it can't lock anyone out. [Installing the server](docs/server_installation.md) covers the server side, and [the shoossh tray](docs/shoossh-tray.md#privileged-access) the person's side.
+If shoossh can't approve a `sudo` request, `sudo` asks for the password as before, so installing it can't lock anyone out. [Installing the server](docs/server_installation.md) covers the server side, and [the shoossh tray](docs/shoossh-tray.md#privileged-access) the person's side. [sudo paths](docs/sudo_paths.md) charts how `sudo` decides.
 
 ## Setting it up
 

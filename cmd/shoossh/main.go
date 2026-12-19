@@ -458,7 +458,7 @@ func newStatusCmd(g *globalFlags) *cli.Command {
 			}
 			if id, upn, err := identityFromIDToken(s.IDToken); err == nil {
 				fmt.Fprintf(out, "Identity:       %s %s\n", id, upn)
-				fmt.Fprintln(out, "                (a line for ~/.shoossh/authorized_identities, or after 'allow <account>' in verifier.conf)")
+				fmt.Fprintln(out, "                (a line for ~/.shoossh/authorized_identities, or after 'allow <account>' in /etc/shoossh/authorized_identities.d)")
 			}
 			fmt.Fprintf(out, "Tenant:         %s\n", s.TenantID)
 			fmt.Fprintf(out, "Client ID:      %s\n", s.ClientID)

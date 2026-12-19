@@ -60,7 +60,7 @@ func newFixture(t *testing.T, extraConfig string) *fixture {
 	}))
 	t.Cleanup(f.jwks.Close)
 
-	cfg, err := ParseConfig(strings.NewReader(`
+	cfg, err := parseTestConfig((`
 tenant   ` + tenant + `
 audience ` + apiURI + `   # v1 tokens
 audience ` + apiID + `    # v2 tokens
@@ -256,7 +256,7 @@ func TestConfigErrors(t *testing.T) {
 		"tenant " + tenant + "\naudience a\nallow r\"x a@b",  // unsafe principal
 		"tenant " + tenant + "\naudience a\nbogus directive", // unknown directive
 	} {
-		if _, err := ParseConfig(strings.NewReader(bad)); err == nil {
+		if _, err := parseTestConfig((bad)); err == nil {
 			t.Errorf("config %q: expected an error", bad)
 		}
 	}
@@ -306,19 +306,19 @@ func TestGrantsMustBeExplicit(t *testing.T) {
 		"authorized_identities .shoossh/x",
 		"identities_helper read-identities",
 	} {
-		if _, err := ParseConfig(strings.NewReader(base + bad + "\n")); err == nil {
+		if _, err := parseTestConfig((base + bad + "\n")); err == nil {
 			t.Errorf("accepted %q", bad)
 		}
 	}
-	c, err := ParseConfig(strings.NewReader(base))
+	c, err := parseTestConfig((base))
 	if err != nil || !c.AuthorizedIdentities || c.IdentitiesHelper != DefaultIdentitiesHelper {
 		t.Errorf("defaults: %+v, %v", c, err)
 	}
-	c, err = ParseConfig(strings.NewReader(base + "authorized_identities no\n"))
+	c, err = parseTestConfig((base + "authorized_identities no\n"))
 	if err != nil || c.AuthorizedIdentities {
 		t.Errorf("authorized_identities no: %+v, %v", c, err)
 	}
-	if _, err := ParseConfig(strings.NewReader(base + "require_role\n")); err == nil {
+	if _, err := parseTestConfig((base + "require_role\n")); err == nil {
 		t.Error("require_role without a value was accepted")
 	}
 }
@@ -481,7 +481,7 @@ func TestPrivilegedSettings(t *testing.T) {
 		t.Errorf("ops: %v", err)
 	}
 	for _, bad := range []string{"privileged_uid_below x", "privileged_uid_below 0", "privileged_user r\"x"} {
-		if _, err := ParseConfig(strings.NewReader("tenant " + tenant + "\naudience a\n" + bad + "\n")); err == nil {
+		if _, err := parseTestConfig(("tenant " + tenant + "\naudience a\n" + bad + "\n")); err == nil {
 			t.Errorf("accepted %q", bad)
 		}
 	}
@@ -513,7 +513,7 @@ func TestSessionEnvironment(t *testing.T) {
 		`environment="SHOOSSH_TID=` + tenant + `"`,
 		`environment="SHOOSSH_OID=` + userOID + `"`,
 		`environment="SHOOSSH_UPN=` + c["upn"].(string) + `"`,
-		`environment="SHOOSSH_GRANT=/etc/shoossh/verifier.conf:`,
+		`environment="SHOOSSH_GRANT=` + testDropIn + `:1"`,
 	} {
 		if !strings.Contains(res.Line, want) {
 			t.Errorf("answer lacks %s: %s", want, res.Line)
@@ -694,7 +694,7 @@ func TestPrivilegedPrincipal(t *testing.T) {
 		t.Errorf("the role and elevated: %v", err)
 	}
 
-	if _, err := ParseConfig(strings.NewReader("tenant " + tenant + "\naudience x\nprivileged_principal -bad\n")); err == nil {
+	if _, err := parseTestConfig(("tenant " + tenant + "\naudience x\nprivileged_principal -bad\n")); err == nil {
 		t.Error("accepted an invalid principal name")
 	}
 }
@@ -752,8 +752,45 @@ func TestGrantRequiresPrivilege(t *testing.T) {
 		"allow alice privileged=\"required\" " + tenant + ":" + userOID + " " + userUPN,
 		"allow alice " + tenant + ":" + userOID + " privilege=\"required\" " + userUPN,
 	} {
-		if _, err := ParseConfig(strings.NewReader("tenant " + tenant + "\naudience a\n" + bad + "\n")); err == nil {
+		if _, err := parseTestConfig(("tenant " + tenant + "\naudience a\n" + bad + "\n")); err == nil {
 			t.Errorf("accepted %s", bad)
 		}
+	}
+}
+
+// testDropIn is where parseTestConfig's grants claim to come from.
+const testDropIn = "/etc/shoossh/authorized_identities.d/test.conf"
+
+// parseTestConfig parses text as a server keeps it: allow lines in a
+// drop-in file, everything else in verifier.conf.
+func parseTestConfig(text string) (*Config, error) {
+	var conf, grants strings.Builder
+	for _, line := range strings.Split(text, "\n") {
+		if f := strings.Fields(line); len(f) > 0 && f[0] == "allow" {
+			grants.WriteString(line + "\n")
+		} else {
+			conf.WriteString(line + "\n")
+		}
+	}
+	c, err := ParseConfig(strings.NewReader(conf.String()))
+	if err != nil {
+		return nil, err
+	}
+	rules, err := c.parseDropIn(strings.NewReader(grants.String()), testDropIn)
+	if err != nil {
+		return nil, err
+	}
+	c.Allow = append(c.Allow, rules...)
+	return c, nil
+}
+
+// An allow line in verifier.conf grants nothing, and says so.
+func TestAllowInConfigIgnored(t *testing.T) {
+	c, err := ParseConfig(strings.NewReader("tenant " + tenant + "\naudience a\nallow root " + tenant + ":" + userOID + " " + userUPN + "\nallow bob nonsense\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Allow) != 0 || len(c.Warnings) != 1 || !strings.Contains(c.Warnings[0], "lines 3, 4") || !strings.Contains(c.Warnings[0], DefaultIdentitiesDir) {
+		t.Errorf("allow %v, warnings %q", c.Allow, c.Warnings)
 	}
 }

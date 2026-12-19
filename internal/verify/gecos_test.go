@@ -81,3 +81,38 @@ func TestGECOSGrant(t *testing.T) {
 		t.Errorf("rule = %q", res.Rule)
 	}
 }
+
+func TestGECOSUIDRangeDirective(t *testing.T) {
+	base := "tenant " + tenant + "\naudience " + apiURI + "\n"
+	c, err := ParseConfig(strings.NewReader(base))
+	if err != nil || c.GECOSUIDs != nil || c.GECOSRange() != (UIDRange{1000, 59999}) {
+		t.Errorf("default: %v, %v", c.GECOSUIDs, err)
+	}
+	// login.defs, each end on its own; an upside-down one is ignored.
+	for defs, want := range map[UIDRange]UIDRange{
+		{5000, 70000}: {5000, 70000},
+		{5000, 0}:     {5000, 59999},
+		{0, 30000}:    {1000, 30000},
+		{40000, 300}:  {1000, 59999},
+	} {
+		c.LoginDefsUIDs = defs
+		if got := c.GECOSRange(); got != want {
+			t.Errorf("login.defs %v: %v, want %v", defs, got, want)
+		}
+	}
+	c.GECOSUIDs = &UIDRange{Min: 7}
+	if c.GECOSRange() != (UIDRange{Min: 7}) {
+		t.Errorf("gecos_uid_range doesn't win over login.defs: %v", c.GECOSRange())
+	}
+	for v, want := range map[string]UIDRange{"10000-59999": {10000, 59999}, "10000-": {Min: 10000}, "0-": {}, "5-5": {5, 5}} {
+		c, err := ParseConfig(strings.NewReader(base + "gecos_uid_range " + v + "\n"))
+		if err != nil || c.GECOSUIDs == nil || *c.GECOSUIDs != want || c.GECOSRange().String() != v {
+			t.Errorf("gecos_uid_range %s: %v, %v", v, c, err)
+		}
+	}
+	for _, v := range []string{"1000", "-1000", "x-", "2000-1000", "1000-x", "0-0", "-"} {
+		if _, err := ParseConfig(strings.NewReader(base + "gecos_uid_range " + v + "\n")); err == nil {
+			t.Errorf("gecos_uid_range %s was accepted", v)
+		}
+	}
+}
