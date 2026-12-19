@@ -25,6 +25,7 @@ const DefaultConfigPath = "/etc/shoossh/verifier.conf"
 //	allow     <unix-user> [options] <tenant-id>:<object-id> <upn>  (repeatable)
 //	authorized_identities yes                              (default; or no)
 //	identities_helper /usr/libexec/shoossh/read-identities (default)
+//	identities_dir /etc/shoossh/authorized_identities.d   (default; or none)
 //	gecos_identities no                                    (default; or yes)
 //	require_role <app role>                                (optional, repeatable)
 //	upn_change_role <app role>                             (optional, repeatable)
@@ -47,6 +48,15 @@ const DefaultConfigPath = "/etc/shoossh/verifier.conf"
 // updated. A token holding one of the upn_change_role app roles may log in
 // even if its UPN doesn't match, as long as the object ID does: a way to
 // let renamed users in, from Entra, while their grants are fixed.
+//
+// More allow lines can go in *.conf files in identities_dir, so that
+// packages and configuration tools can add grants without editing this
+// file. Those files hold only allow lines. The directory and the files
+// must be owned by root and not writable by group or others, and must not
+// be symlinks; a file that breaks these rules, or has an invalid line, is
+// skipped whole, with a warning in the log, and the rest still count.
+// Files are read in name order; names not ending in .conf, or starting
+// with a dot, such as dpkg's leftovers and editors' backups, are ignored.
 //
 // A user may also list identities allowed to log in as them, one
 // <tenant-id>:<object-id> per line, in ~/.shoossh/authorized_identities,
@@ -96,6 +106,11 @@ type Config struct {
 	AuthorizedIdentities bool
 	// IdentitiesHelper reads a user's file as root, through sudo.
 	IdentitiesHelper string
+	// IdentitiesDir holds more allow lines, in *.conf files that
+	// packages and configuration tools can drop in; "none" turns it off.
+	IdentitiesDir string
+	// Warnings are about drop-in files that were skipped.
+	Warnings []string
 	// GECOSIdentities turns grants from the account's GECOS field on.
 	GECOSIdentities bool
 	// RequireRoles: if set, the token must hold at least one of these app
@@ -132,8 +147,12 @@ type Rule struct {
 	Options   authid.Options
 	Identity  Identity
 	UPN       string
-	Line      int // in the configuration file
+	Line      int    // in File
+	File      string // a drop-in file, or "" for the configuration file
 }
+
+// DefaultIdentitiesDir is where drop-in grants go.
+const DefaultIdentitiesDir = "/etc/shoossh/authorized_identities.d"
 
 // DefaultIdentitiesHelper is where the packages install the helper.
 const DefaultIdentitiesHelper = "/usr/libexec/shoossh/read-identities"
@@ -152,12 +171,13 @@ func LoadConfig(path string) (*Config, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	c.Path = path
+	c.loadIdentitiesDir(0)
 	return c, nil
 }
 
 // ParseConfig parses a configuration and applies defaults.
 func ParseConfig(r io.Reader) (*Config, error) {
-	c := &Config{AuthorizedIdentities: true, IdentitiesHelper: DefaultIdentitiesHelper}
+	c := &Config{AuthorizedIdentities: true, IdentitiesHelper: DefaultIdentitiesHelper, IdentitiesDir: DefaultIdentitiesDir}
 	sc := bufio.NewScanner(r)
 	for n := 1; sc.Scan(); n++ {
 		line := sc.Text()
@@ -169,16 +189,7 @@ func ParseConfig(r io.Reader) (*Config, error) {
 			continue
 		}
 		want := 2
-		if f[0] == "allow" {
-			want = 4
-			if len(f) > 2 && authid.IsOptions(f[2]) {
-				want = 5
-			}
-		}
-		if len(f) != want {
-			if f[0] == "allow" {
-				return nil, fmt.Errorf("line %d: allow takes <unix-user> [options] <tenant-id>:<object-id> <upn>", n)
-			}
+		if len(f) != want && f[0] != "allow" {
 			return nil, fmt.Errorf("line %d: %q takes %d value(s)", n, f[0], want-1)
 		}
 		switch f[0] {
@@ -191,26 +202,16 @@ func ParseConfig(r io.Reader) (*Config, error) {
 		case "scope":
 			c.Scope = f[1]
 		case "allow":
-			if !validPrincipal(f[1]) {
-				return nil, fmt.Errorf("line %d: %q is not a valid Unix user name", n, f[1])
-			}
-			var opts authid.Options
-			if len(f) == 5 {
-				o, err := authid.ParseOptions(f[2])
-				if err != nil {
-					return nil, fmt.Errorf("line %d: %v", n, err)
-				}
-				opts = o
-				f = append(f[:2], f[3:]...)
-			}
-			id, err := ParseIdentity(f[2])
+			r, err := parseAllow(f, n)
 			if err != nil {
-				return nil, fmt.Errorf("line %d: %v. Grants name an Entra user by tenant ID and object ID; names and roles can't grant a login. 'shoossh status' shows yours", n, err)
+				return nil, err
 			}
-			if !authid.ValidUPN(f[3]) {
-				return nil, fmt.Errorf("line %d: %q is not a UPN, such as alice@example.com", n, f[3])
+			c.Allow = append(c.Allow, r)
+		case "identities_dir":
+			if f[1] != "none" && !strings.HasPrefix(f[1], "/") {
+				return nil, fmt.Errorf("line %d: identities_dir must be an absolute path, or none", n)
 			}
-			c.Allow = append(c.Allow, Rule{Principal: f[1], Options: opts, Identity: id, UPN: f[3], Line: n})
+			c.IdentitiesDir = f[1]
 		case "authorized_identities":
 			switch f[1] {
 			case "yes":
@@ -281,8 +282,8 @@ func ParseConfig(r io.Reader) (*Config, error) {
 	}
 	c.Tenant = strings.ToLower(c.Tenant)
 	for _, r := range c.Allow {
-		if r.Identity.Tenant != c.Tenant {
-			return nil, fmt.Errorf("allow %s %s: that identity is in tenant %s, but this verifier only accepts tenant %s", r.Principal, r.Identity, r.Identity.Tenant, c.Tenant)
+		if err := c.checkTenant(r); err != nil {
+			return nil, err
 		}
 	}
 	if len(c.Audiences) == 0 {
@@ -308,3 +309,43 @@ func ParseConfig(r io.Reader) (*Config, error) {
 var principalRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,31}\$?$`)
 
 func validPrincipal(p string) bool { return principalRE.MatchString(p) }
+
+// parseAllow parses the fields of an allow line, line n:
+// allow <unix-user> [options] <tenant-id>:<object-id> <upn>.
+func parseAllow(f []string, n int) (Rule, error) {
+	want := 4
+	if len(f) > 2 && authid.IsOptions(f[2]) {
+		want = 5
+	}
+	if len(f) != want {
+		return Rule{}, fmt.Errorf("line %d: allow takes <unix-user> [options] <tenant-id>:<object-id> <upn>", n)
+	}
+	if !validPrincipal(f[1]) {
+		return Rule{}, fmt.Errorf("line %d: %q is not a valid Unix user name", n, f[1])
+	}
+	var opts authid.Options
+	if len(f) == 5 {
+		o, err := authid.ParseOptions(f[2])
+		if err != nil {
+			return Rule{}, fmt.Errorf("line %d: %v", n, err)
+		}
+		opts = o
+		f = append(f[:2:2], f[3:]...)
+	}
+	id, err := ParseIdentity(f[2])
+	if err != nil {
+		return Rule{}, fmt.Errorf("line %d: %v. Grants name an Entra user by tenant ID and object ID; names and roles can't grant a login. 'shoossh status' shows yours", n, err)
+	}
+	if !authid.ValidUPN(f[3]) {
+		return Rule{}, fmt.Errorf("line %d: %q is not a UPN, such as alice@example.com", n, f[3])
+	}
+	return Rule{Principal: f[1], Options: opts, Identity: id, UPN: f[3], Line: n}, nil
+}
+
+// checkTenant refuses a grant for another tenant than the verifier's.
+func (c *Config) checkTenant(r Rule) error {
+	if r.Identity.Tenant != c.Tenant {
+		return fmt.Errorf("allow %s %s: that identity is in tenant %s, but this verifier only accepts tenant %s", r.Principal, r.Identity, r.Identity.Tenant, c.Tenant)
+	}
+	return nil
+}

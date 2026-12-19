@@ -38,7 +38,7 @@ The only trust is between Entra and the server (the amber arrow). Nothing your c
 
 Nobody can log in until a server has a grant for them. A grant names one person, by their permanent Entra identity rather than a name that could be reused, and the account they may use. `root` is an account like any other.
 
-- **System-wide grants**, managed by the server's administrator, cover any account on the server.
+- **System-wide grants**, managed by the server's administrator, cover any account on the server. Packages and configuration tools can add their own in `/etc/shoossh/authorized_identities.d/`, without editing shoossh's configuration.
 - **User-managed grants** let people manage access to their own account, as they do today with `~/.ssh/authorized_keys`. An administrator can turn these off.
 
 A server can also require an Entra app role on top of any grant, and limit which accounts shoossh may reach. shoossh only adds checks: `sshd`'s own rules, such as `PermitRootLogin`, `AllowUsers` and `DenyGroups`, still apply. [Installing the server](docs/server_installation.md#3-grant-access) shows how.

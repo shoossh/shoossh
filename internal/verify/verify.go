@@ -275,7 +275,10 @@ func (v *Verifier) allowed(user string, c *Claims, upn string) (rule, where, not
 	var grants []grant
 	for _, r := range v.Config.Allow {
 		if r.Principal == user {
-			where := v.Config.Path
+			where := r.File
+			if where == "" {
+				where = v.Config.Path
+			}
 			if where == "" {
 				where = "verifier.conf"
 			}

@@ -337,6 +337,8 @@ scope    ssh.login                         # the default
 allow    root   <directory-tenant-id>:<your-object-id> you@example.com
 allow    alice  <directory-tenant-id>:<alice's-object-id> alice@example.com
 
+# more allow lines can go in /etc/shoossh/authorized_identities.d/*.conf (see below)
+
 # optional: tokens holding this app role may log in with a changed UPN
 upn_change_role SSH.UPNChange
 
@@ -391,6 +393,16 @@ Identity:       <tenant-id>:<object-id> you@example.com
 ```
 
 **The UPN is checked too.** Each grant also names the user's UPN, and the token's UPN must match it, ignoring case. The object ID is what grants the login; the UPN is a second check, so if an account is renamed, its grants stop working until someone updates them, and the log says exactly why. For the case where a rename is expected, `upn_change_role <app role>` (repeatable) names an Entra app role, such as `SSH.UPNChange`: a token holding it may log in with a UPN that doesn't match, as long as the object ID does. So when someone's UPN changes, assign them that role in Entra, and they can log in everywhere straight away, with each such login logged as a `NOTE`. Fix their grants, then remove the role. The role never lets anyone in by itself. v1 access tokens carry `upn`; for v2 tokens, the verifier uses `preferred_username` unless you add the `upn` optional claim to the API's token configuration.
+
+**Drop-in grants.** Packages and configuration tools can add `allow` lines without touching `verifier.conf`, in files of their own in `/etc/shoossh/authorized_identities.d/`, which `shoossh-verifier` creates:
+
+```
+# /etc/shoossh/authorized_identities.d/ops-team.conf
+allow deploy <tenant-id>:<object-id> bob@example.com
+allow root privilege="required" <tenant-id>:<object-id> alice@example.com
+```
+
+Only files named `*.conf` are read, in name order; names starting with a dot are skipped, and so are dpkg's leftovers such as `ops-team.conf.dpkg-old`. The files hold `allow` lines only, in the same form as in `verifier.conf`, and must name the verifier's tenant. The folder and each file must be owned by root and not writable by group or others, and neither may be a symlink. A file that breaks a rule or has an invalid line is skipped whole, and the rest still count: a bad drop-in can't stop logins that other grants allow, and never leaves a grant half read. The log says why on each login, and `shoossh verify --check-config` lists the drop-in grants and the warnings. The log and `SHOOSSH_GRANT` name a drop-in grant by its file and line. `identities_dir <folder>` in `verifier.conf` reads another folder, and `identities_dir none` turns drop-ins off.
 
 **Users' own grants.** Like `authorized_keys`, a user can list who may log in as them in `~/.shoossh/authorized_identities` on the host, one identity and UPN per line, with an optional comment after them:
 

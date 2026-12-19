@@ -41,6 +41,8 @@ write_config() {
 		echo
 		echo "# allow <unix-account> <tenant-id>:<object-id> <upn>. Users can also list"
 		echo "# identities allowed to log in as them in ~/.shoossh/authorized_identities."
+		echo "# Packages and configuration tools can add allow lines in files of their"
+		echo "# own, in /etc/shoossh/authorized_identities.d/*.conf."
 		echo "$allow" | tr ',' '\n' | while IFS= read -r rule; do
 			rule=$(echo "$rule" | tr -d '[:space:]')
 			if [ -n "$rule" ]; then
@@ -84,7 +86,7 @@ write_config() {
 		if [ -r "$CONF" ]; then
 			# Grants with options, such as privilege="required", are kept as
 			# they are: the allow question only carries plain grants.
-			kept=$(grep -E '^[[:space:]]*((privileged_group|privileged_user|privileged_uid_below|authorized_identities|identities_helper|gecos_identities|issuer|jwks_uri|scope)[[:space:]]|allow[[:space:]]+[^[:space:]]+[[:space:]]+[^[:space:]#]*=)' "$CONF" | grep -Ev '^[[:space:]]*scope[[:space:]]+ssh\.login[[:space:]]*(#.*)?$' || true)
+			kept=$(grep -E '^[[:space:]]*((privileged_group|privileged_user|privileged_uid_below|authorized_identities|identities_helper|identities_dir|gecos_identities|issuer|jwks_uri|scope)[[:space:]]|allow[[:space:]]+[^[:space:]]+[[:space:]]+[^[:space:]#]*=)' "$CONF" | grep -Ev '^[[:space:]]*scope[[:space:]]+ssh\.login[[:space:]]*(#.*)?$' || true)
 			if [ -n "$kept" ]; then
 				echo
 				echo "# Kept from the previous file."

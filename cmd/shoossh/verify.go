@@ -8,6 +8,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -39,8 +40,8 @@ For a certificate whose Entra token is valid, bound to the certificate's key
 and granted a login as <user>, it prints a cert-authority line for sshd.
 
 Grants name an Entra user by tenant ID and object ID: allow lines in the
-configuration, and the user's own ~/.shoossh/authorized_identities. The
-verifier never runs as root; it reads private home directories through the
+configuration and in /etc/shoossh/authorized_identities.d/*.conf, and the
+user's own ~/.shoossh/authorized_identities. The verifier never runs as root; it reads private home directories through the
 small shoossh-read-identities helper, which sudo lets the shoossh user run. Otherwise it prints nothing. Decisions are logged to stderr and to
 the log file named in the configuration.
 
@@ -119,6 +120,9 @@ With --check-config, it only reads the configuration and reports any error.`,
 // helper, and NSS lookups, which a stranger's certificate shouldn't
 // trigger. Notes go to logger, after who.
 func newVerifier(cfg *verify.Config, logger *log.Logger, who string) *verify.Verifier {
+	for _, w := range cfg.Warnings {
+		logger.Printf("%s %s", who, w)
+	}
 	v := verify.New(cfg)
 	v.Lookup = func(ctx context.Context, user string) ([]verify.UserRule, *verify.Account) {
 		rules, notes := userRules(ctx, cfg, user)
@@ -158,12 +162,15 @@ func printConfigSummary(out io.Writer, path string, c *verify.Config) {
 		fmt.Fprintf(out, "  requires one of the roles: %s\n", strings.Join(c.RequireRoles, ", "))
 	}
 	if len(c.Allow) == 0 {
-		fmt.Fprintln(out, "  allow:      none in this file")
+		fmt.Fprintln(out, "  allow:      none")
 	}
 	for _, r := range c.Allow {
 		extra := ""
 		if r.Options.PrivilegeRequired {
 			extra = ", only with the privileged certificate"
+		}
+		if r.File != "" {
+			extra += ", from " + filepath.Base(r.File)
 		}
 		fmt.Fprintf(out, "  allow:      %s (%s) as %s%s\n", r.Identity, r.UPN, r.Principal, extra)
 	}
@@ -200,6 +207,14 @@ func printConfigSummary(out io.Writer, path string, c *verify.Config) {
 		fmt.Fprintf(out, "  UPN check:  on; tokens with the role %s may log in with a changed UPN\n", strings.Join(c.UPNChangeRoles, " or "))
 	} else {
 		fmt.Fprintln(out, "  UPN check:  on, with no upn_change_role to relax it")
+	}
+	if c.IdentitiesDir == "none" {
+		fmt.Fprintln(out, "  drop-ins:   off")
+	} else {
+		fmt.Fprintf(out, "  drop-ins:   allow lines in %s/*.conf\n", c.IdentitiesDir)
+	}
+	for _, w := range c.Warnings {
+		fmt.Fprintf(out, "  warning:    %s\n", w)
 	}
 	if c.GECOSIdentities {
 		fmt.Fprintln(out, "  GECOS:      grants from tid= oid= upn= in each account's GECOS other field")
