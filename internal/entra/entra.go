@@ -92,6 +92,9 @@ type Config struct {
 	// Prompt is the OIDC prompt parameter. Defaults to "select_account";
 	// PromptAuto sends none, for single sign-on.
 	Prompt string
+	// LoginHint, if set, is sent as login_hint: the account to sign in
+	// with, so Entra needn't ask when the browser holds several.
+	LoginHint string
 	// OpenURL opens the sign-in page. If nil, the URL is only printed.
 	OpenURL func(string) error
 	// Out receives messages for the user, such as the sign-in URL.

@@ -127,7 +127,12 @@ type trayApp struct {
 	headlineDot, detailDot tray.Dot
 	dotsSet                bool
 	signIn, renew          *systray.MenuItem
-	changed                chan struct{}
+	// signInOther signs in with the account chooser, whatever account the
+	// browser's Microsoft session holds.
+	signInOther *systray.MenuItem
+	// cancelSignIn stops the sign-in under way, if any.
+	cancelSignIn context.CancelFunc
+	changed      chan struct{}
 	// priv is the Privileged access submenu, shown only to tokens with the
 	// privileged role: privFor switches it on for privDurations[i].
 	priv, privOff *systray.MenuItem
@@ -147,6 +152,8 @@ type trayApp struct {
 	// signInUntil is when the sign-in under way times out (traySignInLimit).
 	signInUntil time.Time
 	signInError string
+	// signInFailed: the last sign-in failed, so the next asks which account.
+	signInFailed bool
 	// autoSignInDone: the tray has already signed in once by itself.
 	autoSignInDone bool
 }
@@ -167,6 +174,7 @@ func (t *trayApp) onReady() {
 	t.note.Hide()
 	systray.AddSeparator()
 	t.signIn = systray.AddMenuItem("Sign in…", "Sign in to Entra again in your browser")
+	t.signInOther = systray.AddMenuItem("Sign in with another account…", "Choose which Microsoft account to sign in with")
 	t.signOut = systray.AddMenuItem("Sign out", "Forget the sign-in: SSH logins need a new sign-in")
 	t.settingsItem = systray.AddMenuItem("Settings…", "Tenant, app and API scope")
 	t.renew = systray.AddMenuItem("Renew now", "Get a new certificate now")
@@ -215,7 +223,12 @@ func (t *trayApp) onReady() {
 			case <-tick.C:
 			case <-t.changed:
 			case <-t.signIn.ClickedCh:
-				t.startSignIn()
+				// While signing in, the item cancels the sign-in.
+				if !t.stopSignIn() {
+					t.startSignIn()
+				}
+			case <-t.signInOther.ClickedCh:
+				t.beginSignIn(true)
 			case <-t.settingsItem.ClickedCh:
 				t.settings.open()
 			case <-t.signOut.ClickedCh:
@@ -406,17 +419,22 @@ func (t *trayApp) refresh() {
 	}
 
 	if signingIn {
-		t.signIn.SetTitle("Signing in…")
-		t.signIn.Disable()
+		// Entra can show an error page and never come back: let the user
+		// stop waiting rather than leave the menu stuck for minutes.
+		t.signIn.SetTitle("Cancel sign-in")
+		t.signIn.Enable()
+		t.signInOther.Hide()
 	} else if _, err := t.signInOptions(); err != nil {
 		if errors.Is(err, errNoSettings) {
 			// Clicking opens Settings first.
 			t.signIn.SetTitle("Sign in… (set up first)")
 			t.signIn.Enable()
+			t.signInOther.Hide()
 		} else {
 			// Say what's wrong; clicking again can't help until it's fixed.
 			t.signIn.SetTitle("Sign in… (" + shorten(err.Error()) + ")")
 			t.signIn.Disable()
+			t.signInOther.Hide()
 		}
 	} else {
 		title := "Sign in again…"
@@ -425,6 +443,10 @@ func (t *trayApp) refresh() {
 		}
 		t.signIn.SetTitle(title)
 		t.signIn.Enable()
+		// Always there, signed in or not: the way out when the browser's
+		// session holds an account that can't be used.
+		t.signInOther.Show()
+		t.signInOther.Enable()
 	}
 	if v.SignedIn && running && !signingIn {
 		t.signOut.Show()
@@ -618,7 +640,9 @@ func (t *trayApp) signInOptions() (signInOptions, error) {
 		scopes = []string{r.APIScope}
 	}
 	scheme := envOr("SHOOSSH_SCHEME", "shr")
+	hint := ""
 	if s, err := session.Load(t.g.sessionPath()); err == nil && s != nil {
+		hint = s.Username
 		if tenant == "" {
 			tenant = s.TenantID
 		}
@@ -646,17 +670,43 @@ func (t *trayApp) signInOptions() (signInOptions, error) {
 	if k, err := keystore.Open(t.g.dir); err == nil {
 		store = k.Store
 	}
+	prompt := t.prompt()
+	if prompt != entra.PromptAuto {
+		hint = "" // the account chooser: let the user pick any account
+	}
 	return signInOptions{
 		// No forced account picker: the browser's existing Entra session can
 		// sign the user straight back in, as happens after every restart.
-		tenant: tenant, clientID: clientID, scheme: sch, prompt: t.prompt(),
-		store: store, apiScopes: scopes, browser: true, out: t.logger.Writer(),
+		// The hint names the account last signed in with, which can only be
+		// one that worked, so Entra needn't ask when the browser holds more.
+		tenant: tenant, clientID: clientID, scheme: sch, prompt: prompt,
+		loginHint: hint,
+		store:     store, apiScopes: scopes, browser: true, out: t.logger.Writer(),
 		redirectPort: envPort(),
 	}, nil
 }
 
-func (t *trayApp) startSignIn() {
+func (t *trayApp) startSignIn() { t.beginSignIn(false) }
+
+// stopSignIn cancels the sign-in under way, and reports whether there was one.
+func (t *trayApp) stopSignIn() bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if !t.signingIn || t.cancelSignIn == nil {
+		return false
+	}
+	t.cancelSignIn()
+	t.logger.Printf("sign-in cancelled")
+	return true
+}
+
+// beginSignIn starts a sign-in in the browser; choose asks Entra for the
+// account chooser.
+func (t *trayApp) beginSignIn(choose bool) {
 	opts, err := t.signInOptions()
+	if choose {
+		opts.prompt, opts.loginHint = "select_account", ""
+	}
 	t.mu.Lock()
 	if t.signingIn {
 		t.mu.Unlock()
@@ -684,6 +734,9 @@ func (t *trayApp) startSignIn() {
 		defer t.wg.Done()
 		ctx, cancel := context.WithTimeout(t.ctx, traySignInLimit)
 		defer cancel()
+		t.mu.Lock()
+		t.cancelSignIn = cancel
+		t.mu.Unlock()
 		_, _, rt, err := signIn(ctx, t.g, opts)
 		if err == nil && agent.Ping(t.agentAddress()) != nil {
 			// The first sign-in made the key the agent needs: start it now
@@ -699,15 +752,19 @@ func (t *trayApp) startSignIn() {
 			err = handToAgent(t.g, rt)
 		}
 		t.mu.Lock()
-		t.signingIn = false
+		t.signingIn, t.cancelSignIn = false, nil
 		if err != nil {
 			if errors.Is(err, context.DeadlineExceeded) {
 				err = errors.New("timed out waiting for the browser")
+			} else if errors.Is(err, context.Canceled) && t.ctx.Err() == nil {
+				err = errors.New("cancelled")
 			}
 			t.signInError = shorten(err.Error())
+			t.signInFailed = true
 			t.logger.Printf("sign-in failed: %v", err)
 		} else {
 			t.agentErr = nil
+			t.signInFailed = false
 		}
 		t.mu.Unlock()
 		t.poke()
@@ -768,8 +825,16 @@ func (t *trayApp) setDot(item *systray.MenuItem, shown *tray.Dot, d tray.Dot) {
 
 // prompt is the sign-in's OIDC prompt: none normally, so the browser's
 // Microsoft session signs the user straight back in; but after signing
-// out, ask which account to use, or signing out would be undone silently.
+// out, ask which account to use, or signing out would be undone silently;
+// and after a failed sign-in, or the browser's session, if it is another
+// account, would be used again and again.
 func (t *trayApp) prompt() string {
+	t.mu.Lock()
+	failed := t.signInFailed
+	t.mu.Unlock()
+	if failed {
+		return "select_account"
+	}
 	if st, err := agent.ReadStatus(t.g.agentStatusPath()); err == nil && st.State == agent.StateSignedOut {
 		return "select_account"
 	}

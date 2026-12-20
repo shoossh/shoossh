@@ -230,6 +230,7 @@ type signInOptions struct {
 	tenant, clientID string
 	scheme           entra.Scheme
 	prompt           string
+	loginHint        string // account to sign in with, if known
 	store            keystore.Store
 	apiScopes        []string
 	browser          bool
@@ -313,11 +314,12 @@ func signIn(ctx context.Context, g *globalFlags, o signInOptions) (*session.Sess
 	fmt.Fprintf(o.out, "Key thumbprint: %s\n", prover.Thumbprint())
 
 	cfg := entra.Config{
-		TenantID: o.tenant,
-		ClientID: o.clientID,
-		Scheme:   o.scheme,
-		Prompt:   o.prompt,
-		Out:      o.out,
+		TenantID:  o.tenant,
+		ClientID:  o.clientID,
+		Scheme:    o.scheme,
+		Prompt:    o.prompt,
+		LoginHint: o.loginHint,
+		Out:       o.out,
 		// Entra ignores the port of a localhost redirect URI.
 		RedirectPort: o.redirectPort,
 		Version:      currentBuild().short(),

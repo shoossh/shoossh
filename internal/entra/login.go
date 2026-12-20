@@ -132,6 +132,9 @@ func Login(ctx context.Context, cfg Config, prover *dpop.Prover) (*LoginResult, 
 	if pr := prompts(cfg.Prompt); len(pr) > 0 {
 		authParams.Set("prompt", strings.Join(pr, " "))
 	}
+	if cfg.LoginHint != "" {
+		authParams.Set("login_hint", cfg.LoginHint)
+	}
 	// A public client: client_id in the body, never a secret.
 	exchange := url.Values{
 		"grant_type":    {"authorization_code"},
