@@ -1,3 +1,16 @@
+shoossh (0.2.22) unstable; urgency=medium
+
+  * shoossh-verifier installs without asking anything, and configures
+    nothing until 'dpkg-reconfigure shoossh-verifier' is run: sshd is
+    unchanged. Hosts already configured keep their settings.
+  * The application (client) ID is asked after the tenant, and is
+    required when asked; the audiences default to api://<app-id> and the
+    ID itself.
+  * The UPN-change role defaults to SSH.UPNChange, and the role needed
+    for privileged accounts to SSH.Privileged.
+
+ -- David Cureton <david.cureton@dcureton.com>  Sun, 20 Dec 2026 13:35:37 +1100
+
 shoossh (0.2.21) unstable; urgency=medium
 
   * Verifier: installs /etc/shoossh/authorized_identities.d/identities.conf,
