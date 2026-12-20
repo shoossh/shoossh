@@ -1,26 +1,15 @@
-shoossh (0.2.25) unstable; urgency=medium
+shoossh (0.3.0) unstable; urgency=medium
 
-  * shoossh-sudo: 'shoossh pam-auth' (was pam-sudo) answers PAM for any
-    service that runs as root and authenticates the person running it,
-    and only for them: services authenticating another account, as su
-    does, get no answer. Services in the new privileged_service setting
-    (default sudo and sudo-i) need the privileged certificate and role;
-    others follow the login rules. Log lines are PAM ALLOW and PAM DENY.
-  * The agent's challenge is now pam-auth-v1@shoossh.org: it names the
-    PAM service, says in the signed data whether it is privileged, and is
-    signed by the host's SSH host key. The old sudo challenge is gone:
-    hosts and clients must both be on this version.
-  * The pop-up names the service and the host's key fingerprint, and warns
-    when a forwarded request names another host than the one it comes
-    through. For a host it is sure of, it offers "Yes, on this host for
-    1 hour" and, for requests that raise no rights, "Always on this host",
-    listed and forgotten with 'shoossh hosts'.
-  * shoossh-verifier: without an application (client) ID the host stays
-    unconfigured, as without a tenant.
-  * Tray: "Sign in…" becomes "Cancel sign-in" while signing in; "Sign in
-    with another account…" always opens Entra's account chooser, as does
-    the sign-in after one that failed; silent sign-ins name the account
-    last used, so Entra needn't ask when the browser holds several.
+  * A new start: hosts and clients are installed afresh, with no upgrade
+    from 0.2.x. Hosts and clients must both be on 0.3.0, as the PAM
+    challenge changed.
+  * shoossh-sudo is renamed shoossh-pam: it sets up sudo and sudo -i, and
+    other PAM services can use 'shoossh pam-auth'. Remove shoossh-sudo
+    before installing it.
+  * The client drops what kept versions before 0.2 working: the old
+    "shoosh" settings folder and SHOOSH_* variables, refresh tokens left
+    in session.json, and the old shared Windows pipe name.
+  * Includes everything in 0.2.22 and 0.2.25.
 
- -- David Cureton <david.cureton@dcureton.com>  Sun, 20 Dec 2026 19:05:51 +1100
+ -- David Cureton <david.cureton@dcureton.com>  Sun, 20 Dec 2026 19:11:21 +1100
 
