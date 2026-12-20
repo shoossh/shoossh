@@ -88,6 +88,20 @@ func (h *tokenHolder) has() bool {
 // keeping the rotated refresh token. It returns agent.ErrSignInRequired when
 // there is no refresh token, or Entra refused it.
 func (h *tokenHolder) accessToken(ctx context.Context, scopes []string, allowUnbound bool) (*entra.APIToken, *session.Session, crypto.Signer, error) {
+	return h.token(ctx, scopes, allowUnbound, true)
+}
+
+// pamToken gets an access token for the PAM scope. Unlike accessToken, a
+// refusal never makes the agent forget the refresh token: Entra refuses
+// a scope the tenant hasn't consented to with the same error as a dead
+// refresh token, and that only means no PAM. Nor is the scope saved as
+// the one to ask for next time.
+func (h *tokenHolder) pamToken(ctx context.Context, scope string) (*entra.APIToken, error) {
+	tok, _, _, err := h.token(ctx, []string{scope}, false, false)
+	return tok, err
+}
+
+func (h *tokenHolder) token(ctx context.Context, scopes []string, allowUnbound, main bool) (*entra.APIToken, *session.Session, crypto.Signer, error) {
 	s, key, prover, err := loadSignedIn(h.g)
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("%w: %v", agent.ErrSignInRequired, err)
@@ -108,7 +122,7 @@ func (h *tokenHolder) accessToken(ctx context.Context, scopes []string, allowUnb
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	tok, newRT, err := refreshWith(ctx, io.Discard, h.g, s, prover, string(rt), scopes, allowUnbound)
+	tok, newRT, err := refreshWith(ctx, io.Discard, h.g, s, prover, string(rt), scopes, allowUnbound, main)
 	clear(rt)
 	if newRT != "" {
 		if box, boxErr := secret.New([]byte(newRT)); boxErr == nil {
@@ -117,7 +131,7 @@ func (h *tokenHolder) accessToken(ctx context.Context, scopes []string, allowUnb
 		}
 	}
 	var te *entra.TokenError
-	if errors.As(err, &te) && (te.Code == "invalid_grant" || te.Code == "interaction_required") {
+	if main && errors.As(err, &te) && (te.Code == "invalid_grant" || te.Code == "interaction_required") {
 		// Dead: forget it, so Entra isn't asked again until a new sign-in.
 		h.rt.Destroy()
 		h.rt = nil
@@ -132,9 +146,9 @@ func (h *tokenHolder) accessToken(ctx context.Context, scopes []string, allowUnb
 
 // refreshWith redeems refresh token rt for an API access token, and returns
 // the rotated refresh token if Entra sent one. Scopes default to those saved
-// at sign-in; the scopes used are saved for next time.
+// at sign-in; with save, the scopes used are saved for next time.
 func refreshWith(ctx context.Context, stderr io.Writer, g *globalFlags, s *session.Session, prover *dpop.Prover,
-	rt string, scopes []string, allowUnbound bool) (*entra.APIToken, string, error) {
+	rt string, scopes []string, allowUnbound, save bool) (*entra.APIToken, string, error) {
 	if len(scopes) == 0 {
 		scopes = s.APIScopes
 	}
@@ -150,7 +164,7 @@ func refreshWith(ctx context.Context, stderr io.Writer, g *globalFlags, s *sessi
 	var newRT string
 	if tok != nil {
 		newRT = tok.RefreshToken
-		if !slices.Equal(s.APIScopes, scopes) {
+		if save && !slices.Equal(s.APIScopes, scopes) {
 			s.APIScopes = scopes
 			if saveErr := s.Save(g.sessionPath()); saveErr != nil {
 				return nil, newRT, fmt.Errorf("save session: %w", saveErr)
@@ -223,6 +237,15 @@ func (h *tokenHolder) serveExtensions(ctx context.Context, a *agent.Agent) {
 	})
 }
 
+// controlAddressFor is where this user's agent answers its control
+// extensions: the address in its status file, or the default.
+func controlAddressFor(g *globalFlags) string {
+	if st, err := agent.ReadStatus(g.agentStatusPath()); err == nil && st.ControlSocket != "" {
+		return st.ControlSocket
+	}
+	return agent.ControlAddress(g.dir)
+}
+
 // agentAddressFor is where this user's agent listens: the address in its
 // status file, or the default.
 func agentAddressFor(g *globalFlags) string {
@@ -236,7 +259,7 @@ var errNoAgent = errors.New("no shoossh agent is running; start the tray or 'sho
 
 // handToAgent gives the running agent a new refresh token.
 func handToAgent(g *globalFlags, rt string) error {
-	address := agentAddressFor(g)
+	address := controlAddressFor(g)
 	if agent.Ping(address) != nil {
 		return errNoAgent
 	}
@@ -248,7 +271,7 @@ func handToAgent(g *globalFlags, rt string) error {
 
 // tokenFromAgent asks the running agent for an API access token.
 func tokenFromAgent(g *globalFlags, scopes []string, allowUnbound bool) (*entra.APIToken, error) {
-	address := agentAddressFor(g)
+	address := controlAddressFor(g)
 	if agent.Ping(address) != nil {
 		return nil, errNoAgent
 	}
@@ -273,7 +296,7 @@ func tokenFromAgent(g *globalFlags, scopes []string, allowUnbound bool) (*entra.
 
 // signOutOfAgent tells the running agent to forget the sign-in.
 func signOutOfAgent(g *globalFlags) error {
-	address := agentAddressFor(g)
+	address := controlAddressFor(g)
 	if agent.Ping(address) != nil {
 		return errNoAgent
 	}

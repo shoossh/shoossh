@@ -35,12 +35,34 @@ func newCert(t *testing.T, key *ecdsa.PrivateKey, validFor time.Duration) *ssh.C
 	return c
 }
 
+// newPAMCert is a certificate carrying a token for the PAM scope.
+func newPAMCert(t *testing.T, key *ecdsa.PrivateKey, privileged bool) *ssh.Certificate {
+	t.Helper()
+	c, err := sshcert.New(key, sshcert.Options{
+		AccessToken: "pam-tok", KeyID: "user@example.com",
+		ValidBefore: time.Now().Add(2 * time.Hour), Privileged: privileged,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
 // client connects an ssh-agent protocol client to a, as ssh does.
 func client(t *testing.T, a *Agent) sshagent.ExtendedAgent {
 	t.Helper()
 	c1, c2 := net.Pipe()
 	t.Cleanup(func() { c1.Close(); c2.Close() })
 	go func() { _ = sshagent.ServeAgent(a, c2) }()
+	return sshagent.NewClient(c1)
+}
+
+// controlClient connects to a's control socket view.
+func controlClient(t *testing.T, a *Agent) sshagent.ExtendedAgent {
+	t.Helper()
+	c1, c2 := net.Pipe()
+	t.Cleanup(func() { c1.Close(); c2.Close() })
+	go func() { _ = sshagent.ServeAgent(a.Control(), c2) }()
 	return sshagent.NewClient(c1)
 }
 
@@ -117,8 +139,9 @@ func TestKeepsShooshKey(t *testing.T) {
 	}
 }
 
-// Extensions registered by shoossh are answered over the agent protocol;
-// others are reported as unsupported.
+// Extensions registered by shoossh are answered on the control socket
+// only: never on the socket ssh uses and forwards to servers. Others are
+// reported as unsupported.
 func TestExtensions(t *testing.T) {
 	a, err := New(newKey(t))
 	if err != nil {
@@ -126,7 +149,12 @@ func TestExtensions(t *testing.T) {
 	}
 	a.HandleExtension("echo@shoossh.org", func(c []byte) ([]byte, error) { return append([]byte("got:"), c...), nil })
 	a.HandleExtension("fail@shoossh.org", func([]byte) ([]byte, error) { return nil, errors.New("no") })
-	c := client(t, a)
+	for name, other := range map[string]sshagent.ExtendedAgent{"agent": client(t, a), "connection": connClient(t, a)} {
+		if _, err := other.Extension("echo@shoossh.org", []byte("hi")); !errors.Is(err, sshagent.ErrExtensionUnsupported) {
+			t.Errorf("%s: a control extension answered off the control socket: %v", name, err)
+		}
+	}
+	c := controlClient(t, a)
 	reply, err := c.Extension("echo@shoossh.org", []byte("hi"))
 	if err != nil || string(reply) != "\x06got:hi" {
 		t.Errorf("echo: %q, %v", reply, err)

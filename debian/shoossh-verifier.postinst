@@ -20,11 +20,8 @@ write_config() {
 	db_get shoossh-verifier/tenant;        tenant=$RET
 	db_get shoossh-verifier/audiences;     audiences=$RET
 	db_get shoossh-verifier/clients;       clients=$RET
-	db_get shoossh-verifier/require_roles; roles=$RET
-	db_get shoossh-verifier/upn_change_roles; upn_roles=$RET
+	db_get shoossh-verifier/tid_oid_match_only; tid_oid_match_only=$RET
 	db_get shoossh-verifier/login_groups;  login_groups=$RET
-	db_get shoossh-verifier/privileged_roles; privileged_roles=$RET
-	db_get shoossh-verifier/privileged_switch; privileged_switch=$RET
 	{
 		echo "# shoossh verifier configuration, read by 'shoossh verify'."
 		echo "# Written from the answers to 'dpkg-reconfigure shoossh-verifier'."
@@ -44,39 +41,32 @@ write_config() {
 		echo "# $GRANTS/identities.conf explains the format."
 		echo "# Users can also list identities allowed to log in as them in"
 		echo "# ~/.shoossh/authorized_identities."
-		if [ -n "$upn_roles" ]; then
-			echo
-			echo "# Tokens holding one of these app roles may log in with a UPN that"
-			echo "# doesn't match their grant's, while the grant is updated."
-			for r in $(echo "$upn_roles" | tr ',' ' '); do echo "upn_change_role $r"; done
-		fi
-		if [ -n "$roles" ]; then
-			echo
-			echo "# Tokens must hold at least one of these app roles."
-			for r in $(echo "$roles" | tr ',' ' '); do echo "require_role $r"; done
+		echo
+		echo "# yes: tokens holding the access.tid_oid_match_only app role may log in"
+		echo "# on tenant ID and object ID alone, with a UPN that doesn't match their"
+		echo "# grant's, while the grant is updated."
+		if [ "$tid_oid_match_only" = true ]; then
+			echo "tid_oid_match_only yes"
+		else
+			echo "tid_oid_match_only no"
 		fi
 		if [ -n "$login_groups" ]; then
 			echo
 			echo "# shoossh may only log in to accounts in one of these groups."
 			for g in $(echo "$login_groups" | tr ',' ' '); do echo "login_group $g"; done
 		fi
-		if [ -n "$privileged_roles" ]; then
-			echo
-			echo "# Logging in to a privileged account (uid 0, a system account, or a"
-			echo "# member of sudo, wheel, docker and similar groups) needs one of these"
-			echo "# app roles. privileged_group, privileged_user and privileged_uid_below"
-			echo "# change what counts as privileged."
-			for r in $(echo "$privileged_roles" | tr ',' ' '); do echo "privileged_role $r"; done
-		fi
-		if [ "$privileged_switch" = true ]; then
-			echo
-			echo "# Privileged accounts also need privileged access switched on in"
-			echo "# shoossh, which adds this principal to the certificate for a while."
-			echo "privileged_principal shoossh-privileged"
-		fi
+		echo
+		echo "# Logging in to a privileged account always needs the access.privileged"
+		echo "# app role, and shoossh's privileged certificate, which asks the person"
+		echo "# with a pop-up unless they've switched privileged access on for a while."
+		echo "# Privileged means uid 0, a system account (uid below UID_MIN), or a"
+		echo "# member of a group that gives root without a password (root, docker,"
+		echo "# lxd, libvirt, disk, shadow, staff); not sudo or wheel, as what an"
+		echo "# account may do is for sudoers. privileged_group, privileged_user and"
+		echo "# privileged_uid_below change what counts as privileged."
 		# Settings the questions don't cover, kept from the current file.
 		if [ -r "$CONF" ]; then
-			kept=$(grep -E '^[[:space:]]*(privileged_group|privileged_user|privileged_uid_below|privileged_service|authorized_identities|identities_helper|identities_dir|gecos_identities|gecos_uid_range|issuer|jwks_uri|scope)[[:space:]]' "$CONF" | grep -Ev '^[[:space:]]*scope[[:space:]]+ssh\.login[[:space:]]*(#.*)?$' || true)
+			kept=$(grep -E '^[[:space:]]*(privileged_group|privileged_user|privileged_uid_below|privileged_service|authorized_identities|identities_helper|identities_dir|gecos_identities|gecos_uid_range|issuer|jwks_uri|scope|pam_scope)[[:space:]]' "$CONF" | grep -Ev '^[[:space:]]*scope[[:space:]]+ssh\.login[[:space:]]*(#.*)?$' || true)
 			if [ -n "$kept" ]; then
 				echo
 				echo "# Kept from the previous file."

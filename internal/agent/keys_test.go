@@ -288,10 +288,11 @@ func TestLock(t *testing.T) {
 	if err := c.RemoveAll(); err == nil {
 		t.Error("a locked agent removed keys")
 	}
-	if _, err := c.Extension("token@shoossh.org", nil); err == nil {
+	ctl := controlClient(t, a)
+	if _, err := ctl.Extension("token@shoossh.org", nil); err == nil {
 		t.Error("a locked agent answered its own extension")
 	}
-	if _, err := c.Extension("out@shoossh.org", nil); err != nil {
+	if _, err := ctl.Extension("out@shoossh.org", nil); err != nil {
 		t.Errorf("signing out should work while locked: %v", err)
 	}
 	if err := c.Unlock([]byte("wrong")); err == nil {

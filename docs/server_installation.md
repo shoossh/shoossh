@@ -43,11 +43,8 @@ It asks about the server:
 | Entra directory (tenant) ID | the tenant ID from step 1 |
 | shoossh application (client) ID | the application ID: the server accepts only passes obtained by shoossh |
 | API audiences | the default, `api://<application-id> <application-id>`, filled in from the application ID, accepts both v1 and v2 tokens. If you gave the API another Application ID URI, enter that instead, without `/ssh.login` |
-| Required app roles | for example `SSH.Prod`: logins need one of these roles. Optional |
-| App role that relaxes the UPN check | default `SSH.UPNChange`, for people who've been renamed. Empty for none |
+| Let holders of access.tid_oid_match_only skip the UPN check? | **Yes** lets people holding that app role in on their tenant ID and object ID alone, for people who've been renamed, until their grants are updated. Default no |
 | Only allow logins to accounts in this group | for example `shoossh-users`, so each account is opted in. Optional |
-| App role needed for privileged accounts | default `SSH.Privileged`, needed for root, system accounts and members of groups that give root without a password, such as `docker`. Optional |
-| Require privileged access for privileged accounts? | **Yes** to make each login to those accounts a privileged request, which the person approves with a pop-up, or by switching privileged access on in the tray. Default no |
 | Configure sshd to use the shoossh verifier? | **Yes**, unless you're trying it on a test port first (step 4) |
 | Keep accepting keys in authorized_keys? | **Yes** for now; see step 5 |
 
@@ -74,10 +71,8 @@ To configure many servers at install, without questions, preseed the answers. Pu
 shoossh-verifier shoossh-verifier/tenant string <tenant-id>
 shoossh-verifier shoossh-verifier/clients string <application-id>
 shoossh-verifier shoossh-verifier/audiences string api://<application-id> <application-id>
-shoossh-verifier shoossh-verifier/require_roles string SSH.Prod
 shoossh-verifier shoossh-verifier/login_groups string shoossh-users
-shoossh-verifier shoossh-verifier/privileged_roles string SSH.Privileged
-shoossh-verifier shoossh-verifier/privileged_switch boolean true
+shoossh-verifier shoossh-verifier/tid_oid_match_only boolean false
 shoossh-verifier shoossh-verifier/configure_sshd boolean true
 shoossh-verifier shoossh-verifier/authorized_keys boolean true
 ```
@@ -177,8 +172,8 @@ sudo apt install ./shoossh-pam_<version>_all.deb
 When someone runs `sudo`, shoossh asks the SSH agent they're using, either forwarded with `ssh -A` or local, for its shoossh certificate. It approves only if all of these hold:
 
 - the certificate passes every check an SSH login to the same account would: Entra's signature, tenant, audience, expiry, key binding and a grant;
-- it's their privileged certificate, which lists `shoossh-privileged` (or this host's `privileged_principal`);
-- the Entra token holds `SSH.Privileged` (or one of this host's `privileged_role` values);
+- it's their privileged certificate, which lists `shoossh-privileged`;
+- the Entra token holds `access.privileged`;
 - the agent signs a fresh challenge with the certificate's key, so a certificate copied or recorded earlier is no use.
 
 Each is a privileged request, so their shoossh asks with a pop-up, *Let alice run sudo on web1 without a password*, unless they've switched privileged access on in the tray.
@@ -210,7 +205,7 @@ Listing any replaces the default, `sudo` and `sudo-i`, so keep those. Other serv
 Every login decision is written to `/var/log/shoossh.log`:
 
 - `ALLOW` names the person, the account, where they came from, and the grant that let them in;
-- `DENY` gives the reason, such as no grant, an expired pass, or a missing role.
+- `DENY` gives the reason, such as no grant, an expired pass, or a missing role. When Entra's signature on the token checked out, it adds what the token held: `tid`, `oid`, `upn`, `aud`, `client`, `scp` (its scopes) and `roles`, so a wrong audience, client or scope shows at a glance.
 
 `sshd`'s own view is in `journalctl -u ssh`, or `journalctl -u shoossh-sshd-test` for the test port.
 

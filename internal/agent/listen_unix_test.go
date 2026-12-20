@@ -81,7 +81,7 @@ func TestCallExtension(t *testing.T) {
 			if err != nil {
 				return
 			}
-			go func() { defer conn.Close(); _ = sshagent.ServeAgent(a, conn) }()
+			go func() { defer conn.Close(); _ = sshagent.ServeAgent(a.Control(), conn) }()
 		}
 	}()
 	reply, err := CallExtension(addr, "echo@shoossh.org", []byte("hi"))

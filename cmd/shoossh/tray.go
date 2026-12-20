@@ -411,6 +411,10 @@ func (t *trayApp) refresh() {
 	if note == "" && inProcess && t.locked() {
 		note = "Agent locked: ssh-add -X unlocks it"
 	}
+	if note == "" && running && st != nil && st.State == agent.StateOK && !st.PAM && st.PAMError != "" {
+		// SSH works; say why sudo and the like through shoossh don't.
+		note = "PAM unavailable: " + shorten(st.PAMError)
+	}
 	if note != "" {
 		t.note.SetTitle(note)
 		t.note.Show()

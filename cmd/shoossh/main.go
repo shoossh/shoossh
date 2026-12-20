@@ -72,7 +72,7 @@ func newRootCmd() *cli.Command {
 		Version: currentBuild().String(),
 	}
 	root.PersistentFlags().StringVar(&g.dir, "dir", defaultDir(), "directory for the key and session files")
-	root.AddCommand(newLoginCmd(g), newTokenCmd(g), newSSHCertCmd(g), newAgentCmd(g), newStatusCmd(g), newPrivilegedCmd(g), newHostsCmd(g), newLogoutCmd(g), newTrayCmd(g), newVerifyCmd(), newPAMAuthCmd())
+	root.AddCommand(newLoginCmd(g), newTokenCmd(g), newSSHCertCmd(g), newAgentCmd(g), newStatusCmd(g), newPrivilegedCmd(g), newHostsCmd(g), newLogoutCmd(g), newTrayCmd(g), newVerifyCmd(), newPAMAuthCmd(), newOpenURLCmd(g), newSSHLinksCmd())
 	return root
 }
 
@@ -160,7 +160,7 @@ works without an agent, but the sign-in then lasts only for this command.`,
 			var tokErr error
 			if len(apiScopes) > 0 {
 				var newRT string
-				tok, newRT, tokErr = refreshWith(cmd.Context(), stderr, g, s, prover, rt, apiScopes, allowUnbound)
+				tok, newRT, tokErr = refreshWith(cmd.Context(), stderr, g, s, prover, rt, apiScopes, allowUnbound, true)
 				if newRT != "" {
 					rt = newRT
 				}
@@ -508,6 +508,15 @@ func printAgentStatus(out io.Writer, g *globalFlags) {
 		fmt.Fprintf(out, "Privileged:     on until %s\n", st.PrivilegedUntil.Local().Format(time.RFC1123))
 	} else if holdsRole(st.Roles, privilegedRole()) {
 		fmt.Fprintln(out, "Privileged:     off ('shoossh privileged 1h' to switch it on)")
+	}
+	switch {
+	case st.PAM:
+		fmt.Fprintln(out, "PAM:            available (sudo and other PAM services)")
+	case st.PAMError != "":
+		fmt.Fprintf(out, "PAM:            unavailable: %s\n", st.PAMError)
+	}
+	if h := sshLinkHandler(); h != "" {
+		fmt.Fprintf(out, "ssh: links:     %s\n", h)
 	}
 	fmt.Fprintf(out, "Next renewal:   %s\n", st.NextAttempt.Local().Format(time.RFC1123))
 	if st.State != agent.StateOK && st.LastError != "" {

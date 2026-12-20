@@ -73,7 +73,7 @@ func (l choiceList) choices(selected, inherited string) []settingsChoice {
 
 const confirmHint = "A pop-up asks you to allow a login before shoossh signs it. Forwarded requests come from a server you're logged in to with agent forwarding (ssh -A). PuTTY, WinSCP and ssh before OpenSSH 8.9 don't say whether a request is forwarded."
 
-const privilegedHint = "Privileged requests are logins a server allows only with privileged access, such as root, and sudo without a password. They need the SSH.Privileged role. Each is asked about with a pop-up, unless you've switched privileged access on in the tray, or always asked about, or refused."
+const privilegedHint = "Privileged requests are logins a server allows only with privileged access, such as root, and sudo without a password. They need the access.privileged role. Each is asked about with a pop-up, unless you've switched privileged access on in the tray, or always asked about, or refused."
 
 // settingsFields describes the form: user is the user's own settings (or
 // what they typed), errs any errors to show beside fields.

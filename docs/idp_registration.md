@@ -5,7 +5,7 @@ shoossh uses **Microsoft Entra ID** as its identity provider. This page sets up 
 You need one **app registration**. It does two jobs:
 
 - **The client.** It's what the shoossh agent signs in with. It's a public client, so there's no client secret to protect.
-- **The API.** It's what servers accept passes for. Each pass is an access token for its `ssh.login` scope, tied to the user's key.
+- **The API.** It's what servers accept passes for. Each pass is an access token tied to the user's key: for the `ssh.login` scope, for SSH logins, or for the `pam.login` scope, for sudo and other PAM services on servers with `shoossh-pam`.
 
 You need to be able to create app registrations in Entra, and, for app roles and Conditional Access, an Entra admin role such as Cloud Application Administrator.
 
@@ -31,6 +31,13 @@ Under **Expose an API**:
    - **Who can consent:** *Admins only*
    - **Admin consent display name:** `Log in to SSH servers`
    - **Admin consent description:** `Lets shoossh log you in to SSH servers that trust this app.`
+3. Choose **Add a scope** again, for sudo and other PAM services:
+   - **Scope name:** `pam.login`
+   - **Who can consent:** *Admins only*
+   - **Admin consent display name:** `Authenticate to PAM services on servers`
+   - **Admin consent description:** `Lets shoossh answer sudo and other PAM services on servers that trust this app, without a password.`
+
+   It's optional. Without it, or without consent for it, SSH logins work as usual, and no server accepts shoossh for PAM: leaving it out switches PAM off for the whole organisation. Who may use it, and for which accounts, is still up to each server's grants and the `access.privileged` role.
 
 ## 3. Let shoossh sign in
 
@@ -41,7 +48,7 @@ Under **Authentication**:
 
 Under **API permissions**:
 
-1. **Add a permission → My APIs → shoossh**, and select the `ssh.login` scope.
+1. **Add a permission → My APIs → shoossh**, and select the `ssh.login` scope, and `pam.login` if you added it.
 2. Choose **Grant admin consent for <your organisation>**, so users aren't asked to consent.
 
 ## 4. Use v2 access tokens (recommended)
@@ -58,7 +65,7 @@ From the app's **Overview** page, note these values. You need them when you inst
 |---|---|
 | **Directory (tenant) ID** | clients and servers |
 | **Application (client) ID** | clients, as the client ID; servers, as an audience and the allowed client |
-| **Application ID URI**, such as `api://<application-id>` | clients, as the API scope `api://<application-id>/ssh.login`; servers, as an audience |
+| **Application ID URI**, such as `api://<application-id>` | clients, as the API scope `api://<application-id>/ssh.login` (the agent asks for `…/pam.login` on the same URI by itself); servers, as an audience |
 
 These IDs identify your organisation and app; they aren't secrets. shoossh has no client secret.
 
@@ -66,13 +73,13 @@ These IDs identify your organisation and app; they aren't secrets. shoossh has n
 
 App roles let you control SSH access centrally, on top of each server's grants. Servers can require them:
 
-- a role for any login at all, such as `SSH.Prod` on production servers;
-- a role for privileged accounts, `SSH.Privileged`, for root and root-equivalent accounts;
-- a role that lets renamed people in while their grants are updated, `SSH.UPNChange`.
+- a role for any login at all, which you define and name yourself, and set on the servers that require it;
+- a role for privileged accounts, `access.privileged`, for root and root-equivalent accounts;
+- a role whose holders are matched on tenant ID and object ID alone, without the UPN check: `access.tid_oid_match_only`, for people who've been renamed, until their grants are updated.
 
-Servers require `SSH.Privileged` for privileged accounts, and accept `SSH.UPNChange`, by default, so define both, with these values. Until someone holds `SSH.Privileged`, nobody can log in to root on a server with the default answers.
+Servers require `access.privileged` for privileged accounts, and accept `access.tid_oid_match_only`, by default, so define both, with these values. Until someone holds `access.privileged`, nobody can log in to root on a server with the default answers.
 
-To define one, go to **App roles → Create app role**: allowed member types *Users/Groups*, and a value such as `SSH.Prod`. Values are matched exactly, case included.
+To define one, go to **App roles → Create app role**: allowed member types *Users/Groups*, and the value. Values are matched exactly, case included.
 
 To assign one, go to **Identity → Applications → Enterprise applications → shoossh → Users and groups → Add user/group**. Assigning groups needs Entra ID P1. With Privileged Identity Management, which needs Entra ID P2, roles can be time-limited and approved on request.
 

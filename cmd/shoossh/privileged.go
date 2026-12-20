@@ -10,6 +10,7 @@ import (
 
 	"github.com/shoossh/shoossh/internal/agent"
 	"github.com/shoossh/shoossh/internal/cli"
+	"github.com/shoossh/shoossh/internal/sshcert"
 	"github.com/shoossh/shoossh/internal/tray"
 )
 
@@ -21,10 +22,8 @@ const maxPrivileged = 8 * time.Hour
 
 // privilegedRole is the app role that lets someone use privileged
 // accounts: the tray offers privileged access only to tokens holding it.
-// SHOOSSH_PRIVILEGED_ROLE names another.
-func privilegedRole() string {
-	return envOr("SHOOSSH_PRIVILEGED_ROLE", "SSH.Privileged")
-}
+// Its name is fixed, as hosts require it by that name.
+func privilegedRole() string { return sshcert.PrivilegedRole }
 
 // privilege is whether privileged access is switched on, and until when.
 // While it is, privileged requests are signed without a pop-up, if the
@@ -91,7 +90,7 @@ func servePrivileged(a *agent.Agent, p *privilege, renew func()) {
 // askPrivileged asks the running agent to switch privileged access on for
 // d, or off when d is 0.
 func askPrivileged(g *globalFlags, d time.Duration) (time.Time, error) {
-	address := agentAddressFor(g)
+	address := controlAddressFor(g)
 	if agent.Ping(address) != nil {
 		return time.Time{}, errNoAgent
 	}
@@ -122,8 +121,8 @@ func newPrivilegedCmd(g *globalFlags) *cli.Command {
 
 Privileged requests are logins a host allows only with the privileged
 certificate, such as root, and sudo without a password. The agent offers
-that certificate when your token holds the privileged role (SSH.Privileged,
-or SHOOSSH_PRIVILEGED_ROLE), and asks with a pop-up before each privileged
+that certificate when your token holds the privileged role,
+access.privileged, and asks with a pop-up before each privileged
 request. While privileged access is on, it doesn't ask, unless the
 privileged_requests setting is "ask" (always ask) or "deny" (refuse).
 

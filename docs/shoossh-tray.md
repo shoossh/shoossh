@@ -119,7 +119,7 @@ On Linux, the pop-up needs a desktop and `zenity` or `ssh-askpass`. Without them
 
 ## Privileged access
 
-Some servers treat powerful accounts, such as `root`, as needing privileged access, and some let you `sudo` with shoossh instead of a password. These are **privileged requests**, and they need the `SSH.Privileged` role from your organisation. Without it, shoossh can't make them, and the menu item below doesn't appear.
+Some servers treat powerful accounts, such as `root`, as needing privileged access, and some let you `sudo` with shoossh instead of a password. These are **privileged requests**, and they need the `access.privileged` role from your organisation. Without it, shoossh can't make them, and the menu item below doesn't appear.
 
 By default, shoossh asks you about each one:
 

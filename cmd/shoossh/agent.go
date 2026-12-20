@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto"
 	"errors"
 	"fmt"
 	"io"
@@ -10,12 +11,14 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"time"
 
 	"github.com/shoossh/shoossh/internal/agent"
 	"github.com/shoossh/shoossh/internal/cli"
 	"github.com/shoossh/shoossh/internal/entra"
 	"github.com/shoossh/shoossh/internal/secret"
+	"github.com/shoossh/shoossh/internal/session"
 	"github.com/shoossh/shoossh/internal/sshcert"
 	"github.com/shoossh/shoossh/internal/tray"
 	"golang.org/x/crypto/ssh"
@@ -108,7 +111,17 @@ func runAgent(ctx context.Context, g *globalFlags, o agentOptions, logger *log.L
 		return err
 	}
 	defer l.Close()
-	go serve(ctx, l, a, logger)
+	go serve(ctx, l, a.Conn, logger)
+	// The control socket, for shoossh's own commands and the tray: signing
+	// in and out, privileged access, access tokens. It's never in
+	// SSH_AUTH_SOCK, so ssh -A and PuTTY never forward it to a server.
+	control := agent.ControlAddress(g.dir)
+	cl, err := agent.Listen(control)
+	if err != nil {
+		return err
+	}
+	defer cl.Close()
+	go serve(ctx, cl, a.Control, logger)
 	if o.pageant && runtime.GOOS == "windows" {
 		names, err := agent.PageantPipeNames()
 		if err != nil {
@@ -122,7 +135,7 @@ func runAgent(ctx context.Context, g *globalFlags, o agentOptions, logger *log.L
 				continue
 			}
 			defer pl.Close()
-			go serve(ctx, pl, a, logger)
+			go serve(ctx, pl, a.Conn, logger)
 			logger.Printf("answering PuTTY as Pageant on %s", name)
 		}
 	}
@@ -143,7 +156,7 @@ func runAgent(ctx context.Context, g *globalFlags, o agentOptions, logger *log.L
 		Agent:  a,
 		Margin: o.margin,
 		OnStatus: func(s agent.Status) {
-			s.Socket, s.PID = address, pid
+			s.Socket, s.ControlSocket, s.PID = address, control, pid
 			if err := agent.WriteStatus(g.agentStatusPath(), s); err != nil {
 				logger.Printf("write status: %v", err)
 			}
@@ -170,7 +183,9 @@ func runAgent(ctx context.Context, g *globalFlags, o agentOptions, logger *log.L
 	return nil
 }
 
-func serve(ctx context.Context, l net.Listener, a *agent.Agent, logger *log.Logger) {
+// serve answers each connection on l with its own view of the agent, from
+// view: a.Conn, or a.Control on the control socket.
+func serve(ctx context.Context, l net.Listener, view func() sshagent.ExtendedAgent, logger *log.Logger) {
 	go func() { <-ctx.Done(); _ = l.Close() }()
 	for {
 		conn, err := l.Accept()
@@ -184,7 +199,7 @@ func serve(ctx context.Context, l net.Listener, a *agent.Agent, logger *log.Logg
 			defer conn.Close()
 			// Each connection gets its own view of the agent, which
 			// remembers what its client said about forwarding.
-			if err := sshagent.ServeAgent(a.Conn(), conn); err != nil && !errors.Is(err, io.EOF) {
+			if err := sshagent.ServeAgent(view(), conn); err != nil && !errors.Is(err, io.EOF) {
 				logger.Printf("client: %v", err)
 			}
 		}()
@@ -216,6 +231,7 @@ func logStatus(logger *log.Logger, s agent.Status, last agent.State) {
 // accept only that one, and the agent signs with it only as the
 // privileged_requests setting says.
 func issuer(h *tokenHolder, p *privilege, role string, logger *log.Logger) func(context.Context) (*agent.Issued, error) {
+	pam := &pamIssuer{logger: logger, lastErr: "not yet issued"}
 	return func(ctx context.Context) (*agent.Issued, error) {
 		tok, s, key, err := h.accessToken(ctx, nil, false)
 		if err != nil {
@@ -244,7 +260,75 @@ func issuer(h *tokenHolder, p *privilege, role string, logger *log.Logger) func(
 				return nil, err
 			}
 		}
-		return &agent.Issued{Key: key, Cert: cert, PrivCert: privCert, Identity: certKeyID(s), Expires: tok.ExpiresAt,
-			Roles: roles, PrivilegedUntil: until}, nil
+		issued := &agent.Issued{Key: key, Cert: cert, PrivCert: privCert, Identity: certKeyID(s), Expires: tok.ExpiresAt,
+			Roles: roles, PrivilegedUntil: until}
+		pam.issue(ctx, h, s, key, role, issued)
+		return issued, nil
 	}
+}
+
+// pamIssuer gets the PAM certificates, from a second token, for the PAM
+// scope. Without one, the agent simply can't answer PAM challenges: SSH
+// logins carry on.
+type pamIssuer struct {
+	logger  *log.Logger
+	lastErr string // logged once, not at every renewal
+}
+
+// pamScope is the PAM scope for the API the SSH scope is for: the same
+// resource, such as api://<application-id>, with sshcert.DefaultPAMScope,
+// or SHOOSSH_PAM_SCOPE if set; "" if it can't be told.
+func pamScope(apiScopes []string) string {
+	if s := strings.TrimSpace(os.Getenv("SHOOSSH_PAM_SCOPE")); s != "" {
+		return s
+	}
+	if len(apiScopes) == 0 {
+		return ""
+	}
+	i := strings.LastIndex(apiScopes[0], "/")
+	if i <= 0 || !strings.Contains(apiScopes[0][:i], "/") {
+		return ""
+	}
+	return apiScopes[0][:i+1] + sshcert.DefaultPAMScope
+}
+
+func (p *pamIssuer) issue(ctx context.Context, h *tokenHolder, s *session.Session, key crypto.Signer, role string, issued *agent.Issued) {
+	err := func() error {
+		scope := pamScope(s.APIScopes)
+		if scope == "" {
+			return errors.New("couldn't tell the PAM scope from the API scope; set SHOOSSH_PAM_SCOPE")
+		}
+		tok, err := h.pamToken(ctx, scope)
+		if err != nil {
+			return fmt.Errorf("no token for %s: %w", scope, err)
+		}
+		opts := sshcert.Options{AccessToken: tok.AccessToken, KeyID: certKeyID(s), ValidBefore: tok.ExpiresAt}
+		if issued.PAMCert, err = sshcert.New(key, opts); err != nil {
+			return err
+		}
+		if holdsRole(entra.Roles(tok.AccessToken), role) {
+			opts.Privileged = true
+			if issued.PAMPrivCert, err = sshcert.New(key, opts); err != nil {
+				issued.PAMCert = nil
+				return err
+			}
+		}
+		if tok.ExpiresAt.Before(issued.Expires) {
+			issued.Expires = tok.ExpiresAt // renew both in time
+		}
+		return nil
+	}()
+	msg := ""
+	if err != nil {
+		msg = err.Error()
+		issued.PAMError = msg
+	}
+	if msg != p.lastErr && p.logger != nil {
+		if msg != "" {
+			p.logger.Printf("PAM unavailable: %s", msg)
+		} else {
+			p.logger.Printf("PAM certificates issued")
+		}
+	}
+	p.lastErr = msg
 }

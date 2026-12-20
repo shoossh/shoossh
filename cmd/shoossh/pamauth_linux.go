@@ -50,9 +50,8 @@ the host, the service and the account, with the certificate's key, which
 it does as the person's settings say, perhaps after a pop-up.
 
 A service that raises rights (privileged_service, or sudo and sudo-i) also
-needs the privileged certificate (listing privileged_principal, or
-shoossh-privileged), with a token holding a privileged role
-(privileged_role, or SSH.Privileged).
+needs the privileged certificate (listing shoossh-privileged), with a
+token holding the access.privileged role.
 
 It exits 0 if all of that passes, so the service goes ahead without a
 password, and 1 otherwise, so PAM asks for the password as usual. It reads
@@ -145,11 +144,11 @@ func pamAuth(ctx context.Context, configPath string) (msg string, err error) {
 	req := verify.PAMRequest{Service: service, User: name, Host: host, Challenge: challenge}
 	res, err := newVerifier(cfg, logger, who).CheckPAM(ctx, req, sshagent.NewClient(conn))
 	if err != nil {
-		logger.Printf("PAM DENY %s: %v", who, err)
+		logger.Printf("PAM DENY %s: %v%s", who, err, tokenDetails(err))
 		return pamReason(service, err), err
 	}
-	logger.Printf("PAM ALLOW %s privileged=%t tid=%s oid=%s upn=%s roles=%q rule=%q token_expires=%s",
-		who, cfg.PrivilegedService(service), res.Identity.Tenant, res.Identity.Object, res.Name, strings.Join(res.Roles, " "), res.Rule,
+	logger.Printf("PAM ALLOW %s privileged=%t tid=%s oid=%s upn=%s scp=%q roles=%q rule=%q token_expires=%s",
+		who, cfg.PrivilegedService(service), res.Identity.Tenant, res.Identity.Object, res.Name, strings.Join(res.Scopes, " "), strings.Join(res.Roles, " "), res.Rule,
 		res.Expires.UTC().Format(time.RFC3339))
 	return service + " approved for " + res.Name, nil
 }
@@ -160,9 +159,9 @@ func pamReason(service string, err error) string {
 	s := err.Error()
 	switch {
 	case errors.Is(err, verify.ErrPrivilegedCertificate):
-		return "shoossh didn't offer a privileged certificate: you need the SSH.Privileged role, and privileged requests not refused in its Settings"
+		return "shoossh didn't offer a privileged certificate: you need the access.privileged role, and privileged requests not refused in its Settings"
 	case strings.Contains(s, "role"):
-		return service + " without a password needs the SSH.Privileged role"
+		return service + " without a password needs the access.privileged role"
 	case strings.Contains(s, "didn't sign"):
 		return service + " wasn't approved in shoossh"
 	}

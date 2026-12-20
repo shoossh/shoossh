@@ -28,6 +28,20 @@ func DefaultAddress(string) string {
 	return pipeBase + "-" + sid
 }
 
+// controlBase starts the control pipe's name; the user's SID follows it.
+const controlBase = `\\.\pipe\shoossh-control`
+
+// ControlAddress is the agent's control pipe: for shoossh's own commands
+// and the tray, never in SSH_AUTH_SOCK, so ssh and PuTTY never forward it.
+// Like the agent's pipe, it refuses connections from other computers.
+func ControlAddress(string) string {
+	sid, err := currentSID()
+	if err != nil {
+		return controlBase
+	}
+	return controlBase + "-" + sid
+}
+
 func currentSID() (string, error) {
 	user, err := windows.GetCurrentProcessToken().GetTokenUser()
 	if err != nil {

@@ -45,6 +45,15 @@ The shoossh icon in the notification area turns green when you're signed in and 
 - **OpenSSH** (`ssh` in Windows Terminal or PowerShell): the tray app points `SSH_AUTH_SOCK` at the agent when it starts. Open a new terminal window, then `ssh <account>@<server>`.
 - **PuTTY and WinSCP:** they find the shoossh agent the way they find Pageant, with no setup. PuTTY needs version 0.78 or later. If Pageant itself is running, close it.
 
+### ssh: links
+
+Clicking a link such as `ssh://alice@web1.example.com:2222` opens an OpenSSH connection through shoossh, in a new console window (your default terminal app, such as Windows Terminal).
+
+- **Asks first:** a link can come from any web page, so shoossh always asks "Connect?" before it connects.
+- **Only account, host and port:** shoossh takes these three from the link. It refuses any link with anything else: a path, a query, a password, `;fingerprint=` parameters, percent escapes, or a user or host name with unusual characters. So a link can't pass ssh an option or a command.
+- **Needs OpenSSH Client:** shoossh runs Windows' own `ssh.exe`. If it's missing, add **OpenSSH Client** in **Settings → System → Optional features**.
+- **Who opens them:** the installer makes shoossh open `ssh:` links for your account, unless another program already does. `shoossh status` shows which program opens them. `shoossh ssh-links on` takes them over, `shoossh ssh-links off` gives them up. Removing shoossh gives them up too.
+
 ### For administrators: rolling it out
 
 To install with the settings already filled in, pass them to the installer. They become defaults that users can still change:
@@ -54,6 +63,8 @@ msiexec /i shoossh-<version>-x64.msi /qn TENANT=<tenant-id> CLIENT_ID=<client-id
 ```
 
 Or send people a [setup file](#setup-file) to import in Settings.
+
+Add `SSH_URL_HANDLER=0` to leave `ssh:` links alone.
 
 To set values users can't change, use Group Policy or Intune instead. Set the string values `TenantId`, `ClientId` and `ApiScope` under `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\shoossh`; the Settings page then shows them as read-only. `ConfirmLogins` (`all`, `forwarded-or-unspecified`, `forwarded` or `none`) makes everyone [confirm logins](#confirming-logins).
 
@@ -202,7 +213,7 @@ Send that line to the server's administrator, or add it to an account's `~/.shoo
 
 ## Privileged access
 
-Servers can treat root and root-equivalent accounts as needing privileged access, and can let you `sudo` with shoossh. Those are privileged requests, and need the `SSH.Privileged` role. By default shoossh asks about each with a pop-up; **Yes** allows that one request only.
+Servers can treat root and root-equivalent accounts as needing privileged access, and can let you `sudo` with shoossh. Those are privileged requests, and need the `access.privileged` role. By default shoossh asks about each with a pop-up; **Yes** allows that one request only.
 
 If you have the role, the tray shows **Privileged access**: switch it on for **15 minutes**, **1 hour** or **4 hours**, and shoossh stops asking until then. The tray's status lines show *Privileged access on until* and the time, and **Privileged access → Switch off** ends it early. It switches itself off when the time is up, or when you sign out. Without a desktop:
 
@@ -227,6 +238,8 @@ The pop-up names the account, and the server when your `~/.ssh/known_hosts` name
 The pop-up shows the account and the server in bold. On Linux it uses `zenity` when it's installed, and otherwise the standard `ssh-askpass` dialog, in plain text: install the `zenity` or `ssh-askpass` package. Setting `SSH_ASKPASS`, to `ksshaskpass` for example, picks that program instead. Without either, or without a desktop, logins that need confirming are refused. Every request to sign goes in the agent's log, whether or not you were asked: the account, the server, and whether it was signed. `shoossh agent --confirm all` sets it on the command line. Where your organisation sets it, the Settings page shows it read-only; otherwise the stricter of the setting and `--confirm` applies.
 
 ## sudo and other PAM requests
+
+For these, the agent gets a second pass, for the `pam.login` scope on the same API, when it gets the SSH one; you don't sign in twice. If your organisation hasn't set up that scope, `shoossh status` and the tray say *PAM unavailable*, and SSH logins work as usual. To use another scope, set `SHOOSSH_PAM_SCOPE` to it in full, such as `api://<application-id>/pam.login`.
 
 When a server's sudo (or another PAM service set up for shoossh) asks for your shoossh pass, the pop-up says so: *Let alice run sudo on web1 (SHA256:…) without a password*. The server signs each request with its SSH host key, so shoossh knows which server is asking by that key, not by the name it gives itself. When it can be sure the request comes straight from that server, the pop-up offers two more answers:
 

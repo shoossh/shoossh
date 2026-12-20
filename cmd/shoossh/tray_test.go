@@ -39,9 +39,9 @@ func TestAutoStart(t *testing.T) {
 
 func TestPrivilegedMenu(t *testing.T) {
 	now := time.Date(2026, 12, 13, 10, 0, 0, 0, time.Local)
-	withRole := &agent.Status{State: agent.StateOK, Roles: []string{"SSH.Login", "SSH.Privileged"}}
-	on := &agent.Status{State: agent.StateOK, Roles: []string{"SSH.Privileged"}, PrivilegedUntil: now.Add(time.Hour)}
-	ended := &agent.Status{State: agent.StateOK, Roles: []string{"SSH.Privileged"}, PrivilegedUntil: now}
+	withRole := &agent.Status{State: agent.StateOK, Roles: []string{"access.login", "access.privileged"}}
+	on := &agent.Status{State: agent.StateOK, Roles: []string{"access.privileged"}, PrivilegedUntil: now.Add(time.Hour)}
+	ended := &agent.Status{State: agent.StateOK, Roles: []string{"access.privileged"}, PrivilegedUntil: now}
 	for _, tc := range []struct {
 		name    string
 		st      *agent.Status
@@ -49,14 +49,14 @@ func TestPrivilegedMenu(t *testing.T) {
 		want    privMenu
 	}{
 		{"no status", nil, true, privMenu{}},
-		{"no role", &agent.Status{State: agent.StateOK, Roles: []string{"SSH.Login"}}, true, privMenu{}},
+		{"no role", &agent.Status{State: agent.StateOK, Roles: []string{"access.login"}}, true, privMenu{}},
 		{"role, but the agent isn't running", withRole, false, privMenu{}},
-		{"role, but signed out", &agent.Status{State: agent.StateSignedOut, Roles: []string{"SSH.Privileged"}}, true, privMenu{}},
+		{"role, but signed out", &agent.Status{State: agent.StateSignedOut, Roles: []string{"access.privileged"}}, true, privMenu{}},
 		{"role", withRole, true, privMenu{show: true}},
 		{"on", on, true, privMenu{show: true, on: true}},
 		{"time up", ended, true, privMenu{show: true}},
 	} {
-		if got := privilegedMenu(tc.st, tc.running, "SSH.Privileged", now); got != tc.want {
+		if got := privilegedMenu(tc.st, tc.running, "access.privileged", now); got != tc.want {
 			t.Errorf("%s: %+v, want %+v", tc.name, got, tc.want)
 		}
 	}

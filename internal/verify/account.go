@@ -20,7 +20,9 @@ type Account struct {
 // DefaultPrivilegedGroups are groups whose members can become root without
 // a password: through a daemon or device (docker, lxd, libvirt, disk), the
 // password hashes (shadow), or /usr/local, which root's PATH searches first
-// (staff, on Debian).
+// (staff: older Debian made /usr/local root:staff and group
+// writable; current installs leave it root's, but upgraded systems may
+// not, and an empty group costs nothing).
 //
 // shoossh decides who may log in to which account; what an account may do
 // afterwards is for sudoers and the like. So sudo, wheel and admin aren't
@@ -33,11 +35,6 @@ var DefaultPrivilegedGroups = []string{"root", "docker", "lxd", "libvirt", "disk
 // DefaultUIDMin is the first ordinary user's uid where /etc/login.defs
 // doesn't say.
 const DefaultUIDMin = 1000
-
-// NeedsAccount reports whether a login needs the account looked up.
-func (c *Config) NeedsAccount() bool {
-	return len(c.LoginGroups) > 0 || len(c.PrivilegedRoles) > 0 || c.PrivilegedPrincipal != ""
-}
 
 // privileged says why an account is privileged, or "" if it isn't: uid 0,
 // a system account (uid below UIDMin), a member of a privileged group, or
@@ -74,46 +71,42 @@ func (c *Config) privileged(a *Account) string {
 var ErrPrivilegedCertificate = errors.New("needs the privileged certificate")
 
 // checkAccount applies the host's restrictions on which accounts shoossh
-// may log in to: login_group, and privileged_role for privileged accounts.
+// may log in to: login_group, and for privileged accounts the privileged
+// certificate, which lists sshcert.PrivilegedPrincipal, and the
+// sshcert.PrivilegedRole role.
+//
+// The principal is the client's side of the contract: shoossh offers that
+// certificate only to someone whose token holds the privileged role, and
+// asks them before each use. The certificate is signed by the person's own
+// key, so a changed client could list the principal anyway: the role,
+// which Entra signs, is what the host relies on.
 //
 // grantRequires is a grant's privilege="required": the login then counts as
-// privileged whatever the account. It needs the privileged certificate even
-// where the host doesn't set privileged_principal, so the option never
-// quietly does nothing.
+// privileged whatever the account.
 func (v *Verifier) checkAccount(user, identity string, c *Claims, principals []string, grantRequires bool) (privileged string, elevated bool, err error) {
 	cfg := v.Config
-	if cfg.NeedsAccount() {
-		a := v.Account
-		if a == nil || a.Name != user {
-			return "", false, fmt.Errorf("couldn't look up the account %s, which this host's login restrictions need", user)
-		}
-		if len(cfg.LoginGroups) > 0 && !slices.ContainsFunc(a.Groups, func(g string) bool { return slices.Contains(cfg.LoginGroups, g) }) {
-			return "", false, fmt.Errorf("%s isn't in the group %s, so shoossh may not log in to it", user, strings.Join(cfg.LoginGroups, " or "))
-		}
-		privileged = cfg.privileged(a)
+	a := v.Account
+	if a == nil || a.Name != user {
+		return "", false, fmt.Errorf("couldn't look up the account %s, to tell whether it's privileged", user)
 	}
-	principal := cfg.PrivilegedPrincipal
-	if grantRequires {
-		if privileged == "" {
-			privileged = "the grant requires privileged access"
-		}
-		if principal == "" {
-			principal = sshcert.PrivilegedPrincipal
-		}
+	if len(cfg.LoginGroups) > 0 && !slices.ContainsFunc(a.Groups, func(g string) bool { return slices.Contains(cfg.LoginGroups, g) }) {
+		return "", false, fmt.Errorf("%s isn't in the group %s, so shoossh may not log in to it", user, strings.Join(cfg.LoginGroups, " or "))
 	}
-	elevated = principal != "" && slices.Contains(principals, principal)
+	privileged = cfg.privileged(a)
+	if grantRequires && privileged == "" {
+		privileged = "the grant requires privileged access"
+	}
+	elevated = slices.Contains(principals, sshcert.PrivilegedPrincipal)
 	if privileged == "" {
 		return "", elevated, nil
 	}
-	if principal != "" && !elevated {
+	if !elevated {
 		return "", false, fmt.Errorf("%w: %s is a privileged account (%s), and this certificate, for %s, doesn't list %s",
-			ErrPrivilegedCertificate, user, privileged, identity, principal)
+			ErrPrivilegedCertificate, user, privileged, identity, sshcert.PrivilegedPrincipal)
 	}
-	if len(cfg.PrivilegedRoles) > 0 {
-		if _, ok := heldRole(c, cfg.PrivilegedRoles); !ok {
-			return "", false, fmt.Errorf("%s is a privileged account (%s); logging in to it needs the %s role, which %s doesn't hold (token roles: %s)",
-				user, privileged, strings.Join(cfg.PrivilegedRoles, " or "), identity, describeRoles(c.Roles))
-		}
+	if !slices.Contains(c.Roles, sshcert.PrivilegedRole) {
+		return "", false, fmt.Errorf("%s is a privileged account (%s); logging in to it needs the %s role, which %s doesn't hold (token roles: %s)",
+			user, privileged, sshcert.PrivilegedRole, identity, describeRoles(c.Roles))
 	}
 	return privileged, elevated, nil
 }

@@ -44,7 +44,7 @@ func TestPrivilegedExtension(t *testing.T) {
 	ask := func(minutes int) privilegedReply {
 		t.Helper()
 		req, _ := json.Marshal(privilegedRequest{Minutes: minutes})
-		out, err := a.Extension(extPrivileged, req)
+		out, err := a.Control().Extension(extPrivileged, req)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -69,5 +69,27 @@ func TestPrivilegedExtension(t *testing.T) {
 	}
 	if r := ask(0); r.Error != "" || !r.Until.IsZero() || !p.active(time.Now()).IsZero() || renewals != 2 {
 		t.Errorf("off: %+v, %d renewals", r, renewals)
+	}
+}
+
+// A server the agent is forwarded to can't switch privileged access on:
+// the extension isn't answered on the socket ssh forwards.
+func TestPrivilegedExtensionNotForwarded(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, err := agent.New(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p privilege
+	servePrivileged(a, &p, func() {})
+	req, _ := json.Marshal(privilegedRequest{Minutes: 60})
+	if _, err := a.Conn().Extension(extPrivileged, req); err == nil {
+		t.Error("privileged access switched on through the forwarded socket")
+	}
+	if !p.active(time.Now()).IsZero() {
+		t.Error("privileged access is on")
 	}
 }

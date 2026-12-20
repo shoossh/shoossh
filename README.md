@@ -52,13 +52,13 @@ A grant says who may log in as which account. Privileged access is an extra step
 - `root` and other system accounts;
 - accounts in groups that give root without a password, such as `docker` and `lxd`;
 - accounts or grants the administrator marks as privileged;
-- `sudo` without a password, when the server has the `shoossh-pam` package installed.
+- `sudo` without a password, when the server has the `shoossh-pam` package installed and the app registration has the `pam.login` scope.
 
 Membership of `sudo`, `wheel` or `adm` doesn't count by default: what an account may do once logged in is for `sudoers` to decide, not shoossh.
 
 **What a privileged request needs.**
 
-- **An Entra app role**, such as `SSH.Privileged`, as well as the grant. It's assigned per person, so it can be time-limited with Privileged Identity Management and withdrawn everywhere at once.
+- **An Entra app role**, such as `access.privileged`, as well as the grant. It's assigned per person, so it can be time-limited with Privileged Identity Management and withdrawn everywhere at once.
 - **The person's OK.** Their shoossh asks with a pop-up for each request, such as *Log in as root on web1, with privileged access*. When there's a lot to do, they can switch privileged access on in the tray for 15 minutes, 1 hour or 4 hours, and it stops asking until then. Settings, or the organisation's policy, can instead make it always ask, or refuse privileged requests outright.
 
 If shoossh can't approve a `sudo` request, `sudo` asks for the password as before, so installing it can't lock anyone out. [Installing the server](docs/server_installation.md) covers the server side, and [the shoossh tray](docs/shoossh-tray.md#privileged-access) the person's side. [sudo paths](docs/sudo_paths.md) charts how `sudo` decides.

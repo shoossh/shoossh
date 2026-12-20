@@ -121,7 +121,8 @@ func (a *Agent) tell(format string, args ...any) {
 // isShooshLocked reports whether blob is the shoossh key or one of its
 // certificates. Call it with a.mu held.
 func (a *Agent) isShooshLocked(blob []byte) bool {
-	return bytes.Equal(blob, a.signer.PublicKey().Marshal()) || isCert(a.cert, blob) || isCert(a.privCert, blob)
+	return bytes.Equal(blob, a.signer.PublicKey().Marshal()) || isCert(a.cert, blob) || isCert(a.privCert, blob) ||
+		isCert(a.pamCert, blob) || isCert(a.pamPrivCert, blob)
 }
 
 // Add implements agent.Agent: ssh-add. Keys stay only in memory.

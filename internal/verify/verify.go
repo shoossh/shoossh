@@ -49,12 +49,11 @@ type Verifier struct {
 	// UserRules are the identities from the authorized_identities file of
 	// the user being logged in as, read by the caller.
 	UserRules []UserRule
-	// Account is the account being logged in as, looked up by the caller
-	// when Config.NeedsAccount.
+	// Account is the account being logged in as, looked up by the caller.
 	Account *Account
 	// Lookup, if set, finds what this host knows about the account being
 	// logged in as: the grants in its authorized_identities file, and the
-	// account itself when Config.NeedsAccount. Its results replace
+	// account itself. Its results replace
 	// UserRules and Account. Check calls it only for a token that has
 	// passed every check that needs nothing from this host, so a
 	// stranger's certificate never makes the host run sudo or look anyone
@@ -78,16 +77,43 @@ type Result struct {
 	// Rule says which grant let the user in, for the log: a drop-in's
 	// allow line, or file:line of the user's authorized_identities.
 	Rule string
-	// Note is set when the UPN didn't match but an upn_change_role let the
+	// Note is set when the UPN didn't match but tid_oid_match_only let the
 	// user in anyway, for the log.
 	Note string
 	// Privileged says why the account counts as privileged, or "".
 	Privileged string
-	// Elevated: the certificate lists the host's privileged_principal: it's
+	// Elevated: the certificate lists the privileged principal: it's
 	// the privileged certificate.
 	Elevated bool
-	// Roles are the token's app roles.
-	Roles []string
+	// Roles are the token's app roles, and Scopes its delegated scopes.
+	Roles  []string
+	Scopes []string
+}
+
+// TokenDenied is a refusal of a token whose signature Entra's keys
+// verified, so its claims can be logged: they are what Entra issued, not
+// what anyone sent.
+type TokenDenied struct {
+	Err    error
+	Claims *Claims
+}
+
+func (e *TokenDenied) Error() string { return e.Err.Error() }
+func (e *TokenDenied) Unwrap() error { return e.Err }
+
+// denied wraps err with the verified claims, for the log.
+func denied(err error, c *Claims) error {
+	if err == nil {
+		return nil
+	}
+	return &TokenDenied{err, c}
+}
+
+// Describe sums up the claims for the log, each value quoted.
+func (c *Claims) Describe() string {
+	return fmt.Sprintf("tid=%q oid=%q upn=%q aud=%q client=%q scp=%q roles=%q",
+		c.TenantID, c.ObjectID, firstNonEmpty(c.UPN, c.PreferredUsername, c.UniqueName),
+		strings.Trim(string(c.Audience), `"`), firstNonEmpty(c.AuthorizedParty, c.AppID), c.Scope, strings.Join(c.Roles, " "))
 }
 
 // Claims are the access token claims the verifier uses. Entra v1 and v2
@@ -115,6 +141,12 @@ type Claims struct {
 // Check verifies the certificate offered for user. keyType and keyB64 are
 // sshd's %t and %k.
 func (v *Verifier) Check(ctx context.Context, user, keyType, keyB64 string) (*Result, error) {
+	return v.check(ctx, user, keyType, keyB64, v.Config.Scope)
+}
+
+// check is Check, for a token that must hold scope: the SSH scope for
+// logins, the PAM scope for PAM.
+func (v *Verifier) check(ctx context.Context, user, keyType, keyB64, scope string) (*Result, error) {
 	if !strings.HasSuffix(keyType, "-cert-v01@openssh.com") {
 		return nil, ErrNotShoossh
 	}
@@ -138,10 +170,16 @@ func (v *Verifier) Check(ctx context.Context, user, keyType, keyB64 string) (*Re
 		return nil, ErrNotShoossh
 	}
 
-	claims, err := v.verifyToken(ctx, token)
+	claims, err := v.verifyToken(ctx, token, scope)
 	if err != nil {
 		return nil, err
 	}
+	res, err := v.checkClaims(ctx, user, cert, claims)
+	return res, denied(err, claims)
+}
+
+// checkClaims does the rest of Check, for a token Entra signed.
+func (v *Verifier) checkClaims(ctx context.Context, user string, cert *ssh.Certificate, claims *Claims) (*Result, error) {
 
 	// The token must be bound to the certificate's key.
 	thumb, err := keyThumbprint(cert.Key)
@@ -167,12 +205,6 @@ func (v *Verifier) Check(ctx context.Context, user, keyType, keyB64 string) (*Re
 	if !slices.Contains(cert.ValidPrincipals, sshcert.Principal) {
 		return nil, fmt.Errorf("%s's certificate is from an older shoossh (it lists %s, not %q); upgrade shoossh on the client",
 			identity, listOrNone(cert.ValidPrincipals), sshcert.Principal)
-	}
-	if req := v.Config.RequireRoles; len(req) > 0 && !slices.ContainsFunc(req, func(r string) bool {
-		return slices.Contains(claims.Roles, r)
-	}) {
-		return nil, fmt.Errorf("%s doesn't hold a role this host requires (%s); token roles: %s",
-			identity, strings.Join(req, " or "), describeRoles(claims.Roles))
 	}
 	// Everything above needs only the token and the configuration. Only
 	// now, for a token Entra issued to this host's API and bound to this
@@ -201,10 +233,11 @@ func (v *Verifier) Check(ctx context.Context, user, keyType, keyB64 string) (*Re
 		Privileged: privileged,
 		Elevated:   elevated,
 		Roles:      claims.Roles,
+		Scopes:     strings.Fields(claims.Scope),
 	}, nil
 }
 
-func (v *Verifier) verifyToken(ctx context.Context, token string) (*Claims, error) {
+func (v *Verifier) verifyToken(ctx context.Context, token, scope string) (*Claims, error) {
 	jws, err := jose.ParseSigned(token, []jose.SignatureAlgorithm{jose.RS256})
 	if err != nil {
 		return nil, fmt.Errorf("parse token: %w", err)
@@ -228,32 +261,39 @@ func (v *Verifier) verifyToken(ctx context.Context, token string) (*Claims, erro
 	if err := json.Unmarshal(payload, &c); err != nil {
 		return nil, fmt.Errorf("token claims: %w", err)
 	}
+	if err := v.checkToken(&c, scope); err != nil {
+		return nil, denied(err, &c)
+	}
+	return &c, nil
+}
 
+// checkToken checks a signed token's claims against the configuration.
+func (v *Verifier) checkToken(c *Claims, scope string) error {
 	cfg := v.Config
 	now := v.now()
 	switch {
 	case !slices.Contains(cfg.Issuers, c.Issuer):
-		return nil, fmt.Errorf("token issuer %q is not trusted", c.Issuer)
+		return fmt.Errorf("token issuer %q is not trusted", c.Issuer)
 	case !strings.EqualFold(c.TenantID, cfg.Tenant):
-		return nil, fmt.Errorf("token is from tenant %q", c.TenantID)
+		return fmt.Errorf("token is from tenant %q", c.TenantID)
 	case c.Expiry == 0 || now.After(time.Unix(c.Expiry, 0).Add(leeway)):
-		return nil, errors.New("token has expired")
+		return errors.New("token has expired")
 	case c.NotBefore != 0 && now.Add(leeway).Before(time.Unix(c.NotBefore, 0)):
-		return nil, errors.New("token is not valid yet")
+		return errors.New("token is not valid yet")
 	}
 	if !audienceMatches(c.Audience, cfg.Audiences) {
-		return nil, fmt.Errorf("token audience %s is not accepted", string(c.Audience))
+		return fmt.Errorf("token audience %s is not accepted", string(c.Audience))
 	}
-	if !slices.Contains(strings.Fields(c.Scope), cfg.Scope) {
-		return nil, fmt.Errorf("token lacks the %s scope (has %q)", cfg.Scope, c.Scope)
+	if !slices.Contains(strings.Fields(c.Scope), scope) {
+		return fmt.Errorf("token lacks the %s scope (has %q)", scope, c.Scope)
 	}
 	if len(cfg.Clients) > 0 {
 		client := firstNonEmpty(c.AuthorizedParty, c.AppID)
 		if !slices.ContainsFunc(cfg.Clients, func(id string) bool { return strings.EqualFold(id, client) }) {
-			return nil, fmt.Errorf("token was issued to client %q, which is not allowed", client)
+			return fmt.Errorf("token was issued to client %q, which is not allowed", client)
 		}
 	}
-	return &c, nil
+	return nil
 }
 
 // grant is a drop-in's allow line or a line of the user's file, for
@@ -269,7 +309,7 @@ type grant struct {
 // allowed returns the grant that lets the token's identity log in as user:
 // an allow line of a drop-in file, or a line of the user's own
 // authorized_identities file. The tenant ID and object ID must match, and
-// so must the UPN, unless the token holds an upn_change_role. note says
+// so must the UPN, unless tid_oid_match_only and the role let it off. note says
 // when a role let a mismatched UPN through.
 func (v *Verifier) allowed(user string, c *Claims, upn string) (rule, where, note string, opts authid.Options, err error) {
 	id := identityOf(c)
@@ -320,24 +360,15 @@ func (v *Verifier) allowed(user string, c *Claims, upn string) (rule, where, not
 	if got == "" {
 		got = "none"
 	}
-	if role, ok := heldRole(c, v.Config.UPNChangeRoles); ok {
+	role := sshcert.TIDOIDMatchOnlyRole
+	if v.Config.TIDOIDMatchOnly && slices.Contains(c.Roles, role) {
 		return renamed.source, renamed.where, fmt.Sprintf("UPN %s doesn't match the grant's %s; allowed by the %s role", got, renamed.upn, role), opts, nil
 	}
 	err = fmt.Errorf("%s matches %s, but the token's UPN is %s, not %s. Update the grant", shown, renamed.source, got, renamed.upn)
-	if len(v.Config.UPNChangeRoles) > 0 {
-		err = fmt.Errorf("%w, or assign the user the %s role in Entra meanwhile", err, strings.Join(v.Config.UPNChangeRoles, " or "))
+	if v.Config.TIDOIDMatchOnly {
+		err = fmt.Errorf("%w, or assign the user the %s role in Entra meanwhile", err, role)
 	}
 	return "", "", "", opts, err
-}
-
-// heldRole returns the first of roles the token holds.
-func heldRole(c *Claims, roles []string) (string, bool) {
-	for _, r := range roles {
-		if slices.Contains(c.Roles, r) {
-			return r, true
-		}
-	}
-	return "", false
 }
 
 func describeRoles(roles []string) string {

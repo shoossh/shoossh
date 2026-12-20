@@ -187,11 +187,17 @@ func needsConfirm(mode ConfirmMode, r SignRequest) bool {
 // extension, so each connection needs its own.
 func (a *Agent) Conn() sshagent.ExtendedAgent { return &conn{Agent: a} }
 
+// Control is Conn for a connection to the control socket, which also
+// answers the extensions registered with HandleExtension. Serve it only
+// on an address that is never forwarded: not the one in SSH_AUTH_SOCK.
+func (a *Agent) Control() sshagent.ExtendedAgent { return &conn{Agent: a, control: true} }
+
 // conn is one client connection to the agent.
 type conn struct {
 	*Agent
-	mu    sync.Mutex
-	binds []sessionBind
+	control bool
+	mu      sync.Mutex
+	binds   []sessionBind
 }
 
 type sessionBind struct {
@@ -204,9 +210,13 @@ type sessionBind struct {
 // server's signature, and whether it is forwarding requests from it.
 const sessionBindExt = "session-bind@openssh.com"
 
-// Extension handles session-bind itself, and passes on the rest.
+// Extension handles session-bind itself, and passes on the rest: on the
+// control socket, the agent's control extensions too.
 func (c *conn) Extension(name string, contents []byte) ([]byte, error) {
 	if name != sessionBindExt {
+		if c.control {
+			return c.Agent.controlExtension(name, contents)
+		}
 		return c.Agent.Extension(name, contents)
 	}
 	var msg struct {
@@ -285,7 +295,7 @@ func (c *conn) SignWithFlags(key ssh.PublicKey, data []byte, flags sshagent.Sign
 func (c *conn) sign(key ssh.PublicKey, data []byte, flags sshagent.SignatureFlags, ev *SignEvent) (*ssh.Signature, error) {
 	c.Agent.mu.RLock()
 	mode, ask := c.Agent.confirmMode, c.Agent.ask
-	privMode, privOn, privCert := c.Agent.privMode, c.Agent.privOn, c.Agent.privCert
+	privMode, privOn, privCert, pamPrivCert := c.Agent.privMode, c.Agent.privOn, c.Agent.privCert, c.Agent.pamPrivCert
 	c.Agent.mu.RUnlock()
 	ev.Request = c.request(data)
 	r := &ev.Request
@@ -312,6 +322,18 @@ func (c *conn) sign(key ssh.PublicKey, data []byte, flags sshagent.SignatureFlag
 	if err != nil {
 		return nil, err
 	}
+	// A PAM challenge is signed only with a PAM certificate, and a PAM
+	// certificate signs only PAM challenges: its token is for PAM, not
+	// for SSH logins, and an SSH login's token isn't for PAM.
+	pamCert := c.Agent.isPAMCert(key.Marshal())
+	switch {
+	case r.PAM && !pamCert:
+		ev.Refused = "a PAM challenge must name a PAM certificate"
+		return nil, ErrDenied
+	case pamCert && !r.PAM:
+		ev.Refused = "a PAM certificate signs only PAM challenges"
+		return nil, ErrDenied
+	}
 	if added != nil {
 		r.Key = added.info()
 		if (added.confirm || needsConfirm(mode, *r)) && !approved() {
@@ -321,7 +343,7 @@ func (c *conn) sign(key ssh.PublicKey, data []byte, flags sshagent.SignatureFlag
 	}
 	// A PAM challenge says itself whether it's privileged, whichever key
 	// it names: both certificates share the key.
-	r.Privileged = r.pamPrivileged || isCert(privCert, key.Marshal()) || isCert(privCert, r.loginKey)
+	r.Privileged = r.pamPrivileged || isCert(privCert, key.Marshal()) || isCert(privCert, r.loginKey) || isCert(pamPrivCert, key.Marshal())
 	// Allowing on the host is offered only for a host known for sure, and
 	// never past a setting to ask every time; always, only where rights
 	// aren't raised.
@@ -336,7 +358,7 @@ func (c *conn) sign(key ssh.PublicKey, data []byte, flags sshagent.SignatureFlag
 		case privMode == PrivilegedAskWhenOff && r.On:
 			// switched on: no need to ask
 		case hostAllowed():
-		case c.Certificate() == nil:
+		case !c.canSign(key):
 			// nothing to sign with: don't ask for nothing
 		case !approved():
 			return nil, ErrDenied
@@ -344,10 +366,19 @@ func (c *conn) sign(key ssh.PublicKey, data []byte, flags sshagent.SignatureFlag
 		return c.Agent.signShoossh(key, data, flags)
 	}
 	// With nothing to sign with, don't ask for nothing.
-	if mode != "" && mode != ConfirmNone && needsConfirm(mode, *r) && c.Certificate() != nil && !hostAllowed() && !approved() {
+	if mode != "" && mode != ConfirmNone && needsConfirm(mode, *r) && c.canSign(key) && !hostAllowed() && !approved() {
 		return nil, ErrDenied
 	}
 	return c.Agent.signShoossh(key, data, flags)
+}
+
+// canSign reports whether there's a current certificate to sign for key
+// with: a PAM certificate, or the SSH one.
+func (c *conn) canSign(key ssh.PublicKey) bool {
+	if c.Agent.isPAMCert(key.Marshal()) {
+		return len(c.Agent.pamCertificates()) > 0
+	}
+	return c.Certificate() != nil
 }
 
 // approve asks one question at a time, so several logins at once queue up

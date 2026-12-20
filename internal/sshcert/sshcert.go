@@ -35,11 +35,25 @@ const clockSkew = 5 * time.Minute
 // principal for whichever account the login asked for.
 const Principal = "shoossh"
 
-// PrivilegedPrincipal is listed as well while the user has switched on
-// privileged access. Hosts with privileged_principal refuse logins to
-// privileged accounts without it. The client chooses it, so a host only
-// ever uses it to deny: it narrows the user's own access, never widens it.
+// PrivilegedPrincipal is listed as well by the privileged certificate,
+// which shoossh makes only when the token holds the privileged role, and
+// signs with only after asking the person, unless they've switched
+// privileged access on. Hosts refuse logins to privileged accounts
+// without it. The client chooses it, so a host only ever uses it to deny:
+// it narrows the user's own access, never widens it.
 const PrivilegedPrincipal = "shoossh-privileged"
+
+// The app roles shoossh knows, by fixed names: a contract between the
+// app registration, the client and hosts, like the principals.
+const (
+	// PrivilegedRole is needed for privileged accounts and privileged
+	// PAM services. The client makes the privileged certificate only
+	// when the token holds it, and hosts check it.
+	PrivilegedRole = "access.privileged"
+	// TIDOIDMatchOnlyRole lets its holders log in on tenant ID and object
+	// ID alone, without the UPN check, on hosts with tid_oid_match_only.
+	TIDOIDMatchOnlyRole = "access.tid_oid_match_only"
+)
 
 // Options describes a certificate.
 type Options struct {

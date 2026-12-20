@@ -36,8 +36,11 @@ func TestHostAllowance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cert := newCert(t, key, 2*time.Hour)
-	if err := a.SetCertificate(cert); err != nil {
+	if err := a.SetCertificate(newCert(t, key, 2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	cert := newPAMCert(t, key, false)
+	if err := a.SetPAMCertificates(cert, nil); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now()

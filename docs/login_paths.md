@@ -19,28 +19,25 @@ flowchart TD
         verify --> cert{"Is it a shoossh certificate,<br/>carrying an Entra token?"}
         cert -- yes --> t1{"Token issued by Entra, for this<br/>tenant and this server, and<br/>not expired?"}
         t1 -- pass --> t2{"Token bound to the<br/>certificate's key?"}
-        t2 -- yes --> t3{"require_role:<br/>token holds one?"}
     end
 
     subgraph grantbox ["Authentication"]
         g1{"Does a grant match the account<br/>being logged in to with the<br/>token's Entra identity (tenant ID<br/>and object ID)? Grants are in:<br/>authorized_identities.d/*.conf,<br/>the account's ~/.shoossh/authorized_identities,<br/>its GECOS field, if gecos_identities is on<br/>and its uid is in gecos_uid_range"}
-        g1 -- yes --> gu{"Must the UPN match?<br/>Yes, unless the token holds<br/>an upn_change_role"}
+        g1 -- yes --> gu{"Must the UPN match?<br/>Yes, unless tid_oid_match_only<br/>is yes and the token holds<br/>access.tid_oid_match_only"}
         gu -- yes --> g2{"Does the grant's UPN<br/>match the token's?"}
     end
 
     subgraph account ["Authorization"]
         acct{"login_group:<br/>account in one?"} -- "yes, or not set" --> priv{"Privileged?<br/>uid 0, uid below UID_MIN,<br/>privileged_group, privileged_user,<br/>or a grant with privilege=required"}
-        priv -- yes --> p1{"privileged_principal set,<br/>or privilege=required?"}
-        p1 -- yes --> p2{"Certificate is the<br/>privileged one?"}
-        p2 -- yes --> p3{"privileged_role:<br/>token holds one?"}
-        p1 -- no --> p3
+        priv -- yes --> p2{"Certificate is the<br/>privileged one?<br/>(lists shoossh-privileged)"}
+        p2 -- yes --> p3{"Token holds<br/>access.privileged?"}
     end
 
-    t3 -- "yes, or not set" --> g1
+    t2 -- yes --> g1
     g2 -- yes --> acct
     gu -- no --> acct
     priv -- no --> ok
-    p3 -- "yes, or not set" --> ok
+    p3 -- yes --> ok
     ok["shoossh validates the certificate"] --> final{"sshd checks the client<br/>holds the private key"}
     final -- pass --> loggedin(["Logged in"])
 
@@ -52,11 +49,10 @@ flowchart TD
     p2 -- no --> next
     t1 -- fail --> next
     t2 -- no --> next
-    t3 -- no --> next
     g1 -- no --> next
     g2 -- no --> next
     acct -- no --> next
-    p3 -- "no (when set)" --> next
+    p3 -- no --> next
     final -- fail --> next
 
     %% Refusals.
@@ -111,15 +107,12 @@ flowchart LR
 | `AllowUsers`, `PermitRootLogin` and the rest | `sshd_config` | before shoossh | sshd's |
 | `AuthorizedKeysFile`: `~/.ssh/authorized_keys` and any system-wide files | `sshd_config`; `dpkg-reconfigure shoossh-verifier` can set it to `none` | bypasses shoossh while on | on |
 | `tenant`, `audience`, `client`, `scope` | `verifier.conf` | token checks | `scope ssh.login` |
-| `require_role` | `verifier.conf` | token checks | none |
 | `allow` lines | `authorized_identities.d/*.conf` | grants | none |
 | `authorized_identities` | `verifier.conf` | grants from `~/.shoossh` | on |
 | `gecos_identities`, `gecos_uid_range` | `verifier.conf` | grants from the directory | off; `UID_MIN`–`UID_MAX` |
-| `upn_change_role` | `verifier.conf` | lets a renamed UPN through | none |
+| `tid_oid_match_only` | `verifier.conf` | lets holders of `access.tid_oid_match_only` in with a mismatched UPN | no |
 | `privilege="required"` | on a grant | makes the login privileged | – |
 | `login_group` | `verifier.conf` | account restriction | none |
 | `privileged_group`, `privileged_user`, `privileged_uid_below` | `verifier.conf` | what counts as privileged | root-equivalent groups, `UID_MIN` |
-| `privileged_principal` | `verifier.conf` | privileged accounts need the privileged certificate | off |
-| `privileged_role` | `verifier.conf` | privileged accounts need the role | none |
 
 `sudo` with `shoossh-pam` has its own page: [sudo paths](sudo_paths.md).

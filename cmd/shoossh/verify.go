@@ -15,6 +15,7 @@ import (
 
 	"github.com/shoossh/shoossh/internal/authid"
 	"github.com/shoossh/shoossh/internal/cli"
+	"github.com/shoossh/shoossh/internal/sshcert"
 	"github.com/shoossh/shoossh/internal/verify"
 )
 
@@ -87,10 +88,10 @@ With --check-config, it only reads the configuration and reports any error.`,
 			case errors.Is(err, verify.ErrPrivilegedCertificate):
 				// Not a refusal of the person: ssh goes on to the
 				// privileged certificate, if the agent offers it.
-				logger.Printf("NOTE %s: %v; ssh tries the privileged certificate next, if shoossh offers it", who, err)
+				logger.Printf("NOTE %s: %v; ssh tries the privileged certificate next, if shoossh offers it%s", who, err, tokenDetails(err))
 				return errors.New("denied")
 			case err != nil:
-				logger.Printf("DENY %s: %v", who, err)
+				logger.Printf("DENY %s: %v%s", who, err, tokenDetails(err))
 				return errors.New("denied")
 			}
 			if res.Note != "" {
@@ -103,8 +104,8 @@ With --check-config, it only reads the configuration and reports any error.`,
 			if res.Elevated {
 				privileged += " elevated=yes"
 			}
-			logger.Printf("ALLOW %s tid=%s oid=%s upn=%s roles=%q rule=%q%s token_expires=%s",
-				who, res.Identity.Tenant, res.Identity.Object, res.Name,
+			logger.Printf("ALLOW %s tid=%s oid=%s upn=%s scp=%q roles=%q rule=%q%s token_expires=%s",
+				who, res.Identity.Tenant, res.Identity.Object, res.Name, strings.Join(res.Scopes, " "),
 				strings.Join(res.Roles, " "), res.Rule, privileged, res.Expires.UTC().Format(time.RFC3339))
 			_, err = fmt.Fprintln(cmd.OutOrStdout(), res.Line)
 			return err
@@ -136,12 +137,9 @@ func newVerifier(cfg *verify.Config, logger *log.Logger, who string) *verify.Ver
 				notes = append(notes, note)
 			}
 		}
-		var account *verify.Account
-		if cfg.NeedsAccount() {
-			var err error
-			if account, err = lookupAccount(cfg, user); err != nil {
-				notes = append(notes, "account lookup: "+err.Error())
-			}
+		account, err := lookupAccount(cfg, user)
+		if err != nil {
+			notes = append(notes, "account lookup: "+err.Error())
 		}
 		for _, n := range notes {
 			logger.Printf("%s %s", who, n)
@@ -158,10 +156,7 @@ func printConfigSummary(out io.Writer, path string, c *verify.Config) {
 	if len(c.Clients) > 0 {
 		fmt.Fprintf(out, "  clients:    %s\n", strings.Join(c.Clients, ", "))
 	}
-	fmt.Fprintf(out, "  scope:      %s\n", c.Scope)
-	if len(c.RequireRoles) > 0 {
-		fmt.Fprintf(out, "  requires one of the roles: %s\n", strings.Join(c.RequireRoles, ", "))
-	}
+	fmt.Fprintf(out, "  scope:      %s for SSH logins, %s for PAM\n", c.Scope, c.PAMScope)
 	if len(c.Allow) == 0 {
 		fmt.Fprintln(out, "  allow:      none")
 	}
@@ -178,7 +173,7 @@ func printConfigSummary(out io.Writer, path string, c *verify.Config) {
 	if len(c.LoginGroups) > 0 {
 		fmt.Fprintf(out, "  accounts:   only members of %s\n", strings.Join(c.LoginGroups, " or "))
 	}
-	if len(c.PrivilegedRoles) > 0 || c.PrivilegedPrincipal != "" {
+	{
 		groups := c.PrivilegedGroups
 		if groups == nil {
 			groups = verify.DefaultPrivilegedGroups
@@ -190,15 +185,8 @@ func printConfigSummary(out io.Writer, path string, c *verify.Config) {
 		if uidMin == 0 {
 			uidMin = verify.DefaultUIDMin
 		}
-		var needs []string
-		if len(c.PrivilegedRoles) > 0 {
-			needs = append(needs, "the role "+strings.Join(c.PrivilegedRoles, " or "))
-		}
-		if c.PrivilegedPrincipal != "" {
-			needs = append(needs, "the privileged certificate (principal "+c.PrivilegedPrincipal+")")
-		}
-		fmt.Fprintf(out, "  privileged: need %s; privileged means uid 0, uid below %d, groups %s",
-			strings.Join(needs, " and "), uidMin, strings.Join(groups, " "))
+		fmt.Fprintf(out, "  privileged: need the privileged certificate (principal %s) and the role %s; privileged means uid 0, uid below %d, groups %s",
+			sshcert.PrivilegedPrincipal, sshcert.PrivilegedRole, uidMin, strings.Join(groups, " "))
 		if len(c.PrivilegedUsers) > 0 {
 			fmt.Fprintf(out, ", or %s", strings.Join(c.PrivilegedUsers, " "))
 		}
@@ -208,16 +196,12 @@ func printConfigSummary(out io.Writer, path string, c *verify.Config) {
 	if len(services) == 0 {
 		services = verify.DefaultPrivilegedServices
 	}
-	roles := c.PrivilegedRoles
-	if len(roles) == 0 {
-		roles = []string{verify.DefaultPrivilegedRole}
-	}
 	fmt.Fprintf(out, "  PAM:        %s need the privileged certificate and the role %s; other services, the login rules\n",
-		strings.Join(services, " "), strings.Join(roles, " or "))
-	if len(c.UPNChangeRoles) > 0 {
-		fmt.Fprintf(out, "  UPN check:  on; tokens with the role %s may log in with a changed UPN\n", strings.Join(c.UPNChangeRoles, " or "))
+		strings.Join(services, " "), sshcert.PrivilegedRole)
+	if c.TIDOIDMatchOnly {
+		fmt.Fprintf(out, "  UPN check:  on; tokens with the role %s may log in on tenant and object ID alone (tid_oid_match_only)\n", sshcert.TIDOIDMatchOnlyRole)
 	} else {
-		fmt.Fprintln(out, "  UPN check:  on, with no upn_change_role to relax it")
+		fmt.Fprintln(out, "  UPN check:  on, for everyone (tid_oid_match_only no)")
 	}
 	if c.IdentitiesDir == "none" {
 		fmt.Fprintln(out, "  grants:     off (identities_dir none)")
@@ -300,7 +284,7 @@ func fillLoginDefs(cfg *verify.Config) {
 }
 
 // lookupAccount finds the uid and groups of the account being logged in
-// as, for login_group and privileged_role, and fills in UID_MIN.
+// as, for login_group and privileged accounts, and fills in UID_MIN.
 func lookupAccount(cfg *verify.Config, user string) (*verify.Account, error) {
 	fillUIDMin(cfg)
 	_, uid, err := authid.Lookup(user)
@@ -331,4 +315,14 @@ func clientAddress(c string) string {
 		c = c[:100]
 	}
 	return strconv.Quote(c)
+}
+
+// tokenDetails is what a refused token held, for the log: only for a
+// token Entra signed, so the log never repeats claims nobody vouched for.
+func tokenDetails(err error) string {
+	var d *verify.TokenDenied
+	if errors.As(err, &d) && d.Claims != nil {
+		return "; token " + d.Claims.Describe()
+	}
+	return ""
 }

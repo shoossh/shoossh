@@ -54,9 +54,9 @@ func TestCallerAgentSocketChecksTheUser(t *testing.T) {
 
 func TestPAMReason(t *testing.T) {
 	for err, want := range map[error]string{
-		fmt.Errorf("%w: …", verify.ErrPrivilegedCertificate):      "shoossh didn't offer a privileged certificate: you need the SSH.Privileged role, and privileged requests not refused in its Settings",
-		errors.New("sudo needs the SSH.Privileged role, which …"): "sudo without a password needs the SSH.Privileged role",
-		errors.New("no grant lets x log in as y"):                 "",
+		fmt.Errorf("%w: …", verify.ErrPrivilegedCertificate):         "shoossh didn't offer a privileged certificate: you need the access.privileged role, and privileged requests not refused in its Settings",
+		errors.New("sudo needs the access.privileged role, which …"): "sudo without a password needs the access.privileged role",
+		errors.New("no grant lets x log in as y"):                    "",
 	} {
 		if got := pamReason("sudo", err); got != want {
 			t.Errorf("%q: %q", err, got)

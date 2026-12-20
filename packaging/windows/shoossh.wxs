@@ -30,6 +30,9 @@
     <CustomAction Id="KeepTenantId" Property="TENANT" Value="[OLD_TENANT]"/>
     <Property Id="OLD_CLIENT_ID"><RegistrySearch Id="OldClientId" Root="HKCU" Key="SOFTWARE\shoossh" Name="ClientId" Type="raw"/></Property>
     <CustomAction Id="KeepClientId" Property="CLIENT_ID" Value="[OLD_CLIENT_ID]"/>
+    <!-- ssh: links: shoossh opens them unless SSH_URL_HANDLER=0, or another
+         program already does ('shoossh ssh-links register' decides). -->
+    <Property Id="SSH_URL_HANDLER" Value="1"/>
     <Property Id="OLD_API_SCOPE"><RegistrySearch Id="OldApiScope" Root="HKCU" Key="SOFTWARE\shoossh" Name="ApiScope" Type="raw"/></Property>
     <CustomAction Id="KeepApiScope" Property="API_SCOPE" Value="[OLD_API_SCOPE]"/>
 
@@ -80,6 +83,10 @@
     <CustomAction Id="StopTray" Property="TASKKILL" Execute="immediate" Return="ignore"
                   ExeCommand="/F /IM shoossh-tray.exe"/>
     <CustomAction Id="StartTray" FileKey="ShoosshTrayExe" ExeCommand="" Return="asyncNoWait"/>
+    <!-- shoossh-tray.exe, the same program built without a console, so no
+         window flashes up. -->
+    <CustomAction Id="RegisterLinks" FileKey="ShoosshTrayExe" ExeCommand="ssh-links register" Return="ignore"/>
+    <CustomAction Id="UnregisterLinks" FileKey="ShoosshTrayExe" ExeCommand="ssh-links off" Return="ignore"/>
     <InstallExecuteSequence>
       <Custom Action="KeepTenantId" After="AppSearch">NOT TENANT AND OLD_TENANT</Custom>
       <Custom Action="KeepClientId" After="AppSearch">NOT CLIENT_ID AND OLD_CLIENT_ID</Custom>
@@ -88,7 +95,10 @@
            and before InstallValidate (1400) checks for files in use. -->
       <Custom Action="SetTaskkill" Sequence="1390">Installed OR WIX_UPGRADE_DETECTED</Custom>
       <Custom Action="StopTray" Sequence="1395">Installed OR WIX_UPGRADE_DETECTED</Custom>
-      <Custom Action="StartTray" After="InstallFinalize">NOT REMOVE</Custom>
+      <!-- Before the files go; not when an upgrade removes the old version. -->
+      <Custom Action="UnregisterLinks" Sequence="1396">REMOVE = "ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
+      <Custom Action="RegisterLinks" After="InstallFinalize">NOT REMOVE AND SSH_URL_HANDLER = "1"</Custom>
+      <Custom Action="StartTray" After="RegisterLinks">NOT REMOVE</Custom>
     </InstallExecuteSequence>
   </Product>
 </Wix>

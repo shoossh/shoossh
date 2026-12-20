@@ -6,39 +6,93 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"errors"
+	"net"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/shoossh/shoossh/internal/agent"
 	"github.com/shoossh/shoossh/internal/sshcert"
+	"golang.org/x/crypto/ssh"
+	sshagent "golang.org/x/crypto/ssh/agent"
 )
 
-// pamAgent is a real shoossh agent holding a certificate for claims,
-// listing the privileged principal if privileged.
+// pamAgent is a real shoossh agent holding an SSH certificate for claims,
+// and a PAM certificate for them with the PAM scope, privileged (listing
+// the privileged principal) or not.
 func (f *fixture) pamAgent(claims map[string]any, privileged bool) *agent.Agent {
+	f.t.Helper()
+	pam := map[string]any{}
+	for k, v := range claims {
+		pam[k] = v
+	}
+	pam["scp"] = "pam.login"
+	return f.agentWith(claims, pam, privileged)
+}
+
+// agentWith is pamAgent with the PAM certificate's claims given.
+func (f *fixture) agentWith(claims, pamClaims map[string]any, privileged bool) *agent.Agent {
 	f.t.Helper()
 	a, err := agent.New(f.userKey)
 	if err != nil {
 		f.t.Fatal(err)
 	}
-	cert, err := sshcert.New(f.userKey, sshcert.Options{
-		AccessToken: f.sign(claims, f.entraKey), KeyID: "test", ValidBefore: time.Now().Add(time.Hour), Privileged: privileged,
-	})
-	if err != nil {
+	newCert := func(c map[string]any, privileged bool) *ssh.Certificate {
+		cert, err := sshcert.New(f.userKey, sshcert.Options{
+			AccessToken: f.sign(c, f.entraKey), KeyID: "test", ValidBefore: time.Now().Add(time.Hour), Privileged: privileged,
+		})
+		if err != nil {
+			f.t.Fatal(err)
+		}
+		return cert
+	}
+	if err := a.SetCertificate(newCert(claims, false)); err != nil {
 		f.t.Fatal(err)
 	}
-	if err := a.SetCertificate(cert); err != nil {
-		f.t.Fatal(err)
+	if pamClaims != nil {
+		cert := newCert(pamClaims, privileged)
+		ordinary, priv := cert, (*ssh.Certificate)(nil)
+		if privileged {
+			ordinary, priv = nil, cert
+		}
+		if err := a.SetPAMCertificates(ordinary, priv); err != nil {
+			f.t.Fatal(err)
+		}
 	}
 	return a
+}
+
+// The PAM scope is required: an SSH login's token is no use for PAM, and
+// without a PAM certificate there's nothing to check.
+func TestCheckPAMScope(t *testing.T) {
+	f := newFixture(t, "")
+	ctx := context.Background()
+	c := f.v1Claims()
+	req := PAMRequest{Service: "vlock", User: "claude", Host: "web1"}
+	if _, err := f.v.CheckPAM(ctx, req, f.agentWith(c, nil, false)); err == nil || !strings.Contains(err.Error(), "no PAM certificate") {
+		t.Errorf("no PAM certificate: %v", err)
+	}
+	if _, err := f.v.CheckPAM(ctx, req, f.agentWith(c, c, false)); err == nil || !strings.Contains(err.Error(), "lacks the pam.login scope") {
+		t.Errorf("SSH token as a PAM certificate: %v", err)
+	}
+	// pam_scope changes it.
+	f2 := newFixture(t, "pam_scope sudo.login\n")
+	p := f2.v1Claims()
+	p["scp"] = "sudo.login"
+	if _, err := f2.v.CheckPAM(ctx, req, f2.agentWith(f2.v1Claims(), p, false)); err != nil {
+		t.Errorf("pam_scope: %v", err)
+	}
+	// And an SSH login won't take a PAM token.
+	if _, err := f.check("claude", map[string]any(func() map[string]any { x := f.v1Claims(); x["scp"] = "pam.login"; return x }())); err == nil {
+		t.Error("an SSH login took a PAM token")
+	}
 }
 
 func TestCheckPAMPrivileged(t *testing.T) {
 	f := newFixture(t, "")
 	ctx := context.Background()
 	c := f.v1Claims()
-	c["roles"] = []string{"SSH.Privileged"}
+	c["roles"] = []string{"access.privileged"}
 
 	res, err := f.v.CheckPAM(ctx, PAMRequest{Service: "sudo", User: "claude", Host: "web1"}, f.pamAgent(c, true))
 	if err != nil || res.Identity.Object != userOID {
@@ -49,7 +103,7 @@ func TestCheckPAMPrivileged(t *testing.T) {
 		t.Errorf("no privileged certificate: %v", err)
 	}
 	noRole := f.v1Claims()
-	if _, err := f.v.CheckPAM(ctx, PAMRequest{Service: "sudo", User: "claude", Host: "web1"}, f.pamAgent(noRole, true)); err == nil || !strings.Contains(err.Error(), "sudo needs the SSH.Privileged role") {
+	if _, err := f.v.CheckPAM(ctx, PAMRequest{Service: "sudo", User: "claude", Host: "web1"}, f.pamAgent(noRole, true)); err == nil || !strings.Contains(err.Error(), "sudo needs the access.privileged role") {
 		t.Errorf("no role: %v", err)
 	}
 	// The same checks as a login: no grant for this account, no sudo.
@@ -67,14 +121,12 @@ func TestCheckPAMPrivileged(t *testing.T) {
 		t.Errorf("the pop-up was told: %+v", asked)
 	}
 
-	// The host's privileged_role and privileged_principal replace the
-	// defaults.
-	f2 := newFixture(t, "privileged_role SSH.Root\nprivileged_principal shoossh-privileged\n")
-	f2.v.Account = &Account{Name: "claude", UID: 1001, Groups: []string{"claude"}}
+	// Another role doesn't stand in for access.privileged.
+	f2 := newFixture(t, "")
 	c2 := f2.v1Claims()
-	c2["roles"] = []string{"SSH.Privileged"}
-	if _, err := f2.v.CheckPAM(ctx, PAMRequest{Service: "sudo", User: "claude", Host: "web1"}, f2.pamAgent(c2, true)); err == nil || !strings.Contains(err.Error(), "SSH.Root") {
-		t.Errorf("configured role: %v", err)
+	c2["roles"] = []string{"access.root"}
+	if _, err := f2.v.CheckPAM(ctx, PAMRequest{Service: "sudo", User: "claude", Host: "web1"}, f2.pamAgent(c2, true)); err == nil || !strings.Contains(err.Error(), "access.privileged") {
+		t.Errorf("another role: %v", err)
 	}
 
 	// An agent whose key doesn't match the certificate it offers can't
@@ -82,13 +134,14 @@ func TestCheckPAMPrivileged(t *testing.T) {
 	other, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	impostor, _ := agent.New(other)
 	cert, _ := sshcert.New(f.userKey, sshcert.Options{AccessToken: f.sign(c, f.entraKey), KeyID: "x", ValidBefore: time.Now().Add(time.Hour), Privileged: true})
-	if err := impostor.SetCertificate(cert); err == nil {
+	if err := impostor.SetPAMCertificates(nil, cert); err == nil {
 		if _, err := f.v.CheckPAM(ctx, PAMRequest{Service: "sudo", User: "claude", Host: "web1"}, impostor); err == nil {
 			t.Error("an agent without the key passed")
 		}
 	}
 
-	if _, err := f.v.CheckPAM(ctx, PAMRequest{Service: "sudo", User: "claude", Host: "web1"}, &agent.Agent{}); err == nil {
+	empty, _ := agent.New(f.userKey)
+	if _, err := f.v.CheckPAM(ctx, PAMRequest{Service: "sudo", User: "claude", Host: "web1"}, empty); err == nil {
 		t.Error("an empty agent passed")
 	}
 }
@@ -144,5 +197,21 @@ func TestPrivilegedServiceConfig(t *testing.T) {
 	c.PrivilegedServices = []string{"polkit-1"}
 	if c.PrivilegedService("sudo") || !c.PrivilegedService("polkit-1") {
 		t.Error("configured")
+	}
+}
+
+// Over the agent protocol, as the PAM helper talks to a forwarded agent.
+func TestCheckPAMOverTheWire(t *testing.T) {
+	f := newFixture(t, "")
+	a := f.pamAgent(f.v1Claims(), false)
+	client, server := net.Pipe()
+	defer client.Close()
+	go func() { _ = sshagent.ServeAgent(a.Conn(), server) }()
+	res, err := f.v.CheckPAM(context.Background(), PAMRequest{Service: "vlock", User: "claude", Host: "web1"}, sshagent.NewClient(client))
+	if err != nil || res.Identity.Object != userOID {
+		t.Fatalf("%+v, %v", res, err)
+	}
+	if len(res.Scopes) != 1 || res.Scopes[0] != "pam.login" {
+		t.Errorf("scopes %v", res.Scopes)
 	}
 }

@@ -7,25 +7,43 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strings"
 
 	"github.com/shoossh/shoossh/internal/sshcert"
 	"golang.org/x/crypto/ssh"
 	sshagent "golang.org/x/crypto/ssh/agent"
 )
 
-// DefaultPrivilegedRole is the app role privileged PAM services need when
-// the configuration has no privileged_role.
-const DefaultPrivilegedRole = "SSH.Privileged"
-
 // DefaultPrivilegedServices are the PAM services that raise rights, used
 // when the configuration has no privileged_service.
 var DefaultPrivilegedServices = []string{"sudo", "sudo-i"}
 
-// PAMAgent is the part of an SSH agent CheckPAM uses.
+// PAMAgent is the part of an SSH agent CheckPAM uses: the extension that
+// lists the PAM certificates, and signing.
 type PAMAgent interface {
-	List() ([]*sshagent.Key, error)
+	Extension(name string, contents []byte) ([]byte, error)
 	Sign(key ssh.PublicKey, data []byte) (*ssh.Signature, error)
+}
+
+// agentSuccess is SSH_AGENT_SUCCESS, which starts an extension's reply.
+const agentSuccess = 6
+
+// pamCertificates asks the agent for its PAM certificates.
+func pamCertificates(a PAMAgent) ([]*ssh.Certificate, error) {
+	reply, err := a.Extension(sshcert.PAMCertificatesExtension, nil)
+	if errors.Is(err, sshagent.ErrExtensionUnsupported) {
+		return nil, errors.New("the SSH agent isn't shoossh, or is too old to answer PAM challenges")
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the SSH agent: %w", err)
+	}
+	if len(reply) == 0 || reply[0] != agentSuccess {
+		return nil, errors.New("the SSH agent gave an unexpected reply")
+	}
+	certs, err := sshcert.ParseCertificates(reply[1:])
+	if err != nil {
+		return nil, fmt.Errorf("the SSH agent's PAM certificates: %w", err)
+	}
+	return certs, nil
 }
 
 // PrivilegedService reports whether the PAM service raises rights.
@@ -50,24 +68,26 @@ type PAMRequest struct {
 }
 
 // CheckPAM decides whether the shoossh agent at the other end of a lets
-// r.User authenticate as themselves to r.Service, without a password. A certificate from the agent must pass every check an SSH
-// login as user would, and its key must sign a fresh challenge now, so a
-// certificate copied or recorded earlier is no use.
+// r.User authenticate as themselves to r.Service, without a password. It
+// asks the agent for its PAM certificates, whose token is for the PAM
+// scope (pam_scope, or pam.login). One must pass every other check an
+// SSH login as user would, and its key must sign a fresh challenge now,
+// so a certificate copied or recorded earlier is no use.
 //
 // A privileged service (privileged_service, or sudo and sudo-i) also
 // needs the certificate to:
 //
-//   - list the privileged principal (privileged_principal, or
-//     shoossh-privileged): it's the privileged certificate;
-//   - carry a token holding a privileged role (privileged_role, or
-//     SSH.Privileged).
+//   - list the privileged principal, shoossh-privileged: it's the
+//     privileged certificate;
+//   - carry a token holding the privileged role,
+//     access.privileged.
 //
 // The caller makes sure user is the person asking: shoossh never answers
 // for another account.
 func (v *Verifier) CheckPAM(ctx context.Context, r PAMRequest, a PAMAgent) (*Result, error) {
-	keys, err := a.List()
+	certs, err := pamCertificates(a)
 	if err != nil {
-		return nil, fmt.Errorf("the SSH agent: %w", err)
+		return nil, err
 	}
 	if r.Challenge == nil {
 		r.Challenge = func(privileged bool) ([]byte, error) {
@@ -79,20 +99,9 @@ func (v *Verifier) CheckPAM(ctx context.Context, r PAMRequest, a PAMAgent) (*Res
 		}
 	}
 	privileged := v.Config.PrivilegedService(r.Service)
-	principal := v.Config.PrivilegedPrincipal
-	if principal == "" {
-		principal = sshcert.PrivilegedPrincipal
-	}
+	principal := sshcert.PrivilegedPrincipal
 	var firstErr error
-	for _, k := range keys {
-		pub, err := ssh.ParsePublicKey(k.Blob)
-		if err != nil {
-			continue
-		}
-		cert, ok := pub.(*ssh.Certificate)
-		if !ok {
-			continue
-		}
+	for _, cert := range certs {
 		if _, err := sshcert.Token(cert); err != nil {
 			continue // not a shoossh certificate
 		}
@@ -115,24 +124,20 @@ func (v *Verifier) CheckPAM(ctx context.Context, r PAMRequest, a PAMAgent) (*Res
 		}
 	}
 	if firstErr == nil {
-		firstErr = errors.New("the SSH agent offers no shoossh certificate")
+		firstErr = fmt.Errorf("the shoossh agent has no PAM certificate: its sign-in has no token for the %s scope", v.Config.PAMScope)
 	}
 	return nil, firstErr
 }
 
 func (v *Verifier) checkPAMCert(ctx context.Context, r PAMRequest, cert *ssh.Certificate, privileged, privCert bool, a PAMAgent) (*Result, error) {
-	res, err := v.Check(ctx, r.User, cert.Type(), base64.StdEncoding.EncodeToString(cert.Marshal()))
+	res, err := v.check(ctx, r.User, cert.Type(), base64.StdEncoding.EncodeToString(cert.Marshal()), v.Config.PAMScope)
 	if err != nil {
 		return nil, err
 	}
 	if privileged {
-		roles := v.Config.PrivilegedRoles
-		if len(roles) == 0 {
-			roles = []string{DefaultPrivilegedRole}
-		}
-		if !slices.ContainsFunc(roles, func(r string) bool { return slices.Contains(res.Roles, r) }) {
+		if !slices.Contains(res.Roles, sshcert.PrivilegedRole) {
 			return nil, fmt.Errorf("%s needs the %s role, which the token doesn't hold (token roles: %s)",
-				r.Service, strings.Join(roles, " or "), describeRoles(res.Roles))
+				r.Service, sshcert.PrivilegedRole, describeRoles(res.Roles))
 		}
 	}
 	// Privileged whenever the privileged certificate answers: both

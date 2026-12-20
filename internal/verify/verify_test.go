@@ -40,6 +40,10 @@ type fixture struct {
 	fetches  atomic.Int32
 	userKey  *ecdsa.PrivateKey
 	v        *Verifier
+	// noAccount stops the fixture's lookup making up an account, for tests
+	// of what happens without one.
+	noAccount bool
+	made      map[*Account]bool
 }
 
 func newFixture(t *testing.T, extraConfig string) *fixture {
@@ -73,6 +77,18 @@ cache    ` + t.TempDir() + `
 		t.Fatal(err)
 	}
 	f.v = New(cfg)
+	// The host looks up every account, to tell whether it's privileged.
+	// Unless a test sets one, each user is an ordinary account, so tests
+	// of the token needn't care.
+	f.made = map[*Account]bool{}
+	f.v.Lookup = func(_ context.Context, user string) ([]UserRule, *Account) {
+		a := f.v.Account
+		if (a == nil || f.made[a]) && !f.noAccount {
+			a = &Account{Name: user, UID: 1001, Groups: []string{"users"}}
+			f.made[a] = true
+		}
+		return f.v.UserRules, a
+	}
 	return f
 }
 
@@ -271,22 +287,19 @@ func mustSSHKey(t *testing.T, k *ecdsa.PrivateKey) ssh.PublicKey {
 	return p
 }
 
-// require_role gates the whole host, on top of the allow rules.
-func TestRequireRole(t *testing.T) {
-	f := newFixture(t, "require_role SSH.Prod\nrequire_role SSH.Breakglass\n")
-	c := f.v1Claims() // granted root, but has no roles
-
-	_, err := f.check("root", c)
-	if err == nil || !strings.Contains(err.Error(), "SSH.Prod or SSH.Breakglass") {
-		t.Fatalf("no role: err = %v", err)
+// Settings for role names are gone: roles have fixed names. A host that
+// still has one refuses to load, rather than run without it.
+func TestGoneRoleSettings(t *testing.T) {
+	base := "tenant " + tenant + "\naudience " + apiURI + "\n"
+	for _, line := range []string{"require_role x", "privileged_role x", "upn_change_role x", "privileged_principal x"} {
+		if _, err := parseTestConfig(base + line + "\n"); err == nil || !strings.Contains(err.Error(), "is gone") {
+			t.Errorf("%s: %v", line, err)
+		}
 	}
-	c["roles"] = []string{"SSH.Breakglass"} // any one of them is enough
-	if _, err := f.check("root", c); err != nil {
-		t.Errorf("with one required role: %v", err)
-	}
-	// The required role doesn't stand in for an allow rule.
-	if _, err := f.check("nobody", c); err == nil {
-		t.Error("require_role alone let the user in as an account with no allow rule")
+	for _, line := range []string{"tid_oid_match_only maybe"} {
+		if _, err := parseTestConfig(base + line + "\n"); err == nil {
+			t.Errorf("%s accepted", line)
+		}
 	}
 }
 
@@ -296,7 +309,7 @@ func TestGrantsMustBeExplicit(t *testing.T) {
 	base := "tenant " + tenant + "\naudience " + apiURI + "\n"
 	for _, bad := range []string{
 		"allow root " + userUPN,
-		"allow root role:SSH.Admin " + userUPN,
+		"allow root role:access.admin " + userUPN,
 		"allow root oid:" + userOID + " " + userUPN,
 		"allow root " + userOID + " " + userUPN,
 		"allow root " + tenant + ":not-a-guid " + userUPN,
@@ -318,8 +331,8 @@ func TestGrantsMustBeExplicit(t *testing.T) {
 	if err != nil || c.AuthorizedIdentities {
 		t.Errorf("authorized_identities no: %+v, %v", c, err)
 	}
-	if _, err := parseTestConfig((base + "require_role\n")); err == nil {
-		t.Error("require_role without a value was accepted")
+	if _, err := parseTestConfig((base + "login_group\n")); err == nil {
+		t.Error("login_group without a value was accepted")
 	}
 }
 
@@ -350,22 +363,22 @@ func TestUserRules(t *testing.T) {
 }
 
 // The UPN must match the grant's too, so a renamed account stops working
-// until its grants are updated, unless the token holds an upn_change_role.
+// until its grants are updated, unless tid_oid_match_only lets the role off.
 func TestUPNMustMatch(t *testing.T) {
-	f := newFixture(t, "upn_change_role SSH.UPNChange\n")
+	f := newFixture(t, "tid_oid_match_only yes\n")
 	c := f.v1Claims()
 	c["upn"] = "david.renamed@example.com"
 	_, err := f.check("root", c)
-	if err == nil || !strings.Contains(err.Error(), "not "+userUPN) || !strings.Contains(err.Error(), "SSH.UPNChange role") {
+	if err == nil || !strings.Contains(err.Error(), "not "+userUPN) || !strings.Contains(err.Error(), "access.tid_oid_match_only role") {
 		t.Fatalf("renamed: err = %v", err)
 	}
 	// The role lets the renamed user in, and the log says so.
-	c["roles"] = []string{"SSH.UPNChange"}
+	c["roles"] = []string{"access.tid_oid_match_only"}
 	res, err := f.check("root", c)
 	if err != nil {
 		t.Fatalf("renamed, with the role: %v", err)
 	}
-	if !strings.Contains(res.Note, "allowed by the SSH.UPNChange role") {
+	if !strings.Contains(res.Note, "allowed by the access.tid_oid_match_only role") {
 		t.Errorf("note = %q", res.Note)
 	}
 	// The role never stands in for the object ID.
@@ -381,13 +394,14 @@ func TestUPNMustMatch(t *testing.T) {
 	}
 }
 
-// Without upn_change_role, there's no way round a mismatched UPN, and the
+// With tid_oid_match_only off, the default, there's no way round a
+// mismatched UPN, even with the role, and the
 // error doesn't mention one.
-func TestUPNWithoutChangeRole(t *testing.T) {
+func TestUPNWithoutTIDOIDMatchOnly(t *testing.T) {
 	f := newFixture(t, "")
 	c := f.v1Claims()
 	c["upn"] = "david.renamed@example.com"
-	c["roles"] = []string{"SSH.UPNChange"}
+	c["roles"] = []string{"access.tid_oid_match_only"}
 	_, err := f.check("root", c)
 	if err == nil || strings.Contains(err.Error(), "role") {
 		t.Errorf("err = %v", err)
@@ -398,12 +412,13 @@ func TestUPNWithoutChangeRole(t *testing.T) {
 func TestLoginGroup(t *testing.T) {
 	f := newFixture(t, "login_group shoossh-users\n")
 	c := f.v1Claims()
+	c["roles"] = []string{"access.privileged"} // root is privileged
 	f.v.Account = &Account{Name: "root", UID: 0, Groups: []string{"root"}}
 	if _, err := f.check("root", c); err == nil || !strings.Contains(err.Error(), "isn't in the group shoossh-users") {
 		t.Errorf("root not in the group: %v", err)
 	}
 	f.v.Account.Groups = append(f.v.Account.Groups, "shoossh-users")
-	if _, err := f.check("root", c); err != nil {
+	if _, err := f.checkElevated("root", c); err != nil {
 		t.Errorf("root in the group: %v", err)
 	}
 	// Facts about another account never count.
@@ -412,15 +427,15 @@ func TestLoginGroup(t *testing.T) {
 		t.Errorf("account mix-up: %v", err)
 	}
 	// Without the lookup, the restriction fails closed.
-	f.v.Account = nil
+	f.v.Account, f.noAccount = nil, true
 	if _, err := f.check("root", c); err == nil {
 		t.Error("let in with no account information")
 	}
 }
 
-// privileged_role: privileged accounts need the role; others don't.
+// Privileged accounts need the access.privileged role; others don't.
 func TestPrivilegedRole(t *testing.T) {
-	f := newFixture(t, "privileged_role SSH.Privileged\nallow alice "+tenant+":"+userOID+" "+userUPN+"\n")
+	f := newFixture(t, "allow alice "+tenant+":"+userOID+" "+userUPN+"\n")
 	c := f.v1Claims()
 	for _, a := range []*Account{
 		{Name: "root", UID: 0},
@@ -428,14 +443,14 @@ func TestPrivilegedRole(t *testing.T) {
 		{Name: "root", UID: 1001, Groups: []string{"alice", "docker"}}, // root-equivalent group
 	} {
 		f.v.Account = a
-		_, err := f.check("root", c)
-		if err == nil || !strings.Contains(err.Error(), "privileged account") || !strings.Contains(err.Error(), "SSH.Privileged") {
+		_, err := f.checkElevated("root", c)
+		if err == nil || !strings.Contains(err.Error(), "privileged account") || !strings.Contains(err.Error(), "access.privileged") {
 			t.Errorf("%+v without the role: %v", a, err)
 		}
 	}
-	c["roles"] = []string{"SSH.Privileged"}
+	c["roles"] = []string{"access.privileged"}
 	f.v.Account = &Account{Name: "root", UID: 0}
-	res, err := f.check("root", c)
+	res, err := f.checkElevated("root", c)
 	if err != nil || res.Privileged != "uid 0" {
 		t.Errorf("root with the role: %+v, %v", res, err)
 	}
@@ -452,7 +467,7 @@ func TestPrivilegedRole(t *testing.T) {
 
 // The privileged definition can be changed.
 func TestPrivilegedSettings(t *testing.T) {
-	f := newFixture(t, "privileged_role SSH.Privileged\nprivileged_group ops\nprivileged_user claude\nprivileged_uid_below 500\n")
+	f := newFixture(t, "privileged_group ops\nprivileged_user claude\nprivileged_uid_below 500\n")
 	c := f.v1Claims()
 	cases := []struct {
 		a    Account
@@ -470,7 +485,7 @@ func TestPrivilegedSettings(t *testing.T) {
 	}
 	// privileged_group replaces the default list: docker alone no longer
 	// counts.
-	f2 := newFixture(t, "privileged_role SSH.Privileged\nprivileged_group ops\n")
+	f2 := newFixture(t, "privileged_group ops\n")
 	c = f2.v1Claims()
 	f2.v.Account = &Account{Name: "claude", UID: 1001, Groups: []string{"docker"}}
 	if _, err := f2.check("claude", c); err != nil {
@@ -490,19 +505,19 @@ func TestPrivilegedSettings(t *testing.T) {
 func TestResultRoles(t *testing.T) {
 	f := newFixture(t, "")
 	c := f.v1Claims()
-	c["roles"] = []string{"yes", "SSH.Privileged"}
+	c["roles"] = []string{"yes", "access.privileged"}
 	res, err := f.check("root", c)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(res.Roles, []string{"yes", "SSH.Privileged"}) {
+	if !slices.Equal(res.Roles, []string{"yes", "access.privileged"}) {
 		t.Errorf("roles %q", res.Roles)
 	}
 }
 
 // The answer tells the session who logged in, through environment= options.
 func TestSessionEnvironment(t *testing.T) {
-	f := newFixture(t, "upn_change_role SSH.UPNChange\n")
+	f := newFixture(t, "tid_oid_match_only yes\n")
 	f.v.Config.Path = "/etc/shoossh/verifier.conf"
 	c := f.v1Claims()
 	res, err := f.check("root", c)
@@ -523,7 +538,7 @@ func TestSessionEnvironment(t *testing.T) {
 		t.Errorf("answer: %s", res.Line)
 	}
 	// A changed UPN let in by the role is flagged.
-	c["upn"], c["roles"] = "renamed@example.com", []string{"SSH.UPNChange"}
+	c["upn"], c["roles"] = "renamed@example.com", []string{"access.tid_oid_match_only"}
 	if res, err = f.check("root", c); err != nil || !strings.Contains(res.Line, `environment="SHOOSSH_UPN=renamed@example.com"`) || !strings.Contains(res.Line, `environment="SHOOSSH_UPN_CHANGED=1"`) {
 		t.Errorf("renamed: %v, %v", res, err)
 	}
@@ -587,7 +602,6 @@ func TestLookupOnlyAfterTokenChecks(t *testing.T) {
 		{name: "missing scope", mutate: func(c map[string]any) { c["scp"] = "User.Read" }},
 		{name: "bound to another key", mutate: func(c map[string]any) { c["cnf"] = map[string]string{"kid": strangerThumb} }},
 		{name: "no oid", mutate: func(c map[string]any) { delete(c, "oid") }},
-		{name: "required role missing", config: "require_role SSH.Prod"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -657,9 +671,12 @@ func (f *fixture) checkElevated(user string, claims map[string]any) (*Result, er
 	return f.v.Check(context.Background(), user, cert.Type(), base64.StdEncoding.EncodeToString(cert.Marshal()))
 }
 
+// Privileged accounts always need the privileged certificate: its
+// principal is fixed, shared by the client and the verifier.
 func TestPrivilegedPrincipal(t *testing.T) {
-	f := newFixture(t, "privileged_principal shoossh-privileged\nallow alice "+tenant+":"+userOID+" "+userUPN+"\n")
+	f := newFixture(t, "allow alice "+tenant+":"+userOID+" "+userUPN+"\n")
 	c := f.v1Claims()
+	c["roles"] = []string{"access.privileged"}
 
 	f.v.Account = &Account{Name: "root", UID: 0}
 	if _, err := f.check("root", c); !errors.Is(err, ErrPrivilegedCertificate) {
@@ -679,14 +696,14 @@ func TestPrivilegedPrincipal(t *testing.T) {
 		t.Errorf("ordinary account, elevated: %v", err)
 	}
 
-	// With privileged_role as well, a privileged account needs both.
-	f2 := newFixture(t, "privileged_principal shoossh-privileged\nprivileged_role SSH.Privileged\n")
+	// A privileged account needs both the certificate and the role.
+	f2 := newFixture(t, "")
 	f2.v.Account = &Account{Name: "root", UID: 0}
 	c2 := f2.v1Claims()
-	if _, err := f2.checkElevated("root", c2); err == nil || !strings.Contains(err.Error(), "SSH.Privileged") {
+	if _, err := f2.checkElevated("root", c2); err == nil || !strings.Contains(err.Error(), "access.privileged") {
 		t.Errorf("elevated without the role: %v", err)
 	}
-	c2["roles"] = []string{"SSH.Privileged"}
+	c2["roles"] = []string{"access.privileged"}
 	if _, err := f2.check("root", c2); !errors.Is(err, ErrPrivilegedCertificate) {
 		t.Errorf("the role without elevating: %v", err)
 	}
@@ -694,8 +711,9 @@ func TestPrivilegedPrincipal(t *testing.T) {
 		t.Errorf("the role and elevated: %v", err)
 	}
 
-	if _, err := parseTestConfig(("tenant " + tenant + "\naudience x\nprivileged_principal -bad\n")); err == nil {
-		t.Error("accepted an invalid principal name")
+	// The setting is gone: the name isn't the host's to choose.
+	if _, err := parseTestConfig(("tenant " + tenant + "\naudience x\nprivileged_principal shoossh-privileged\n")); err == nil {
+		t.Error("accepted privileged_principal")
 	}
 }
 
@@ -707,6 +725,7 @@ func TestGrantRequiresPrivilege(t *testing.T) {
 		t.Fatal("the option wasn't read")
 	}
 	c := f.v1Claims()
+	c["roles"] = []string{"access.privileged"}
 	if _, err := f.check("alice", c); err == nil || !strings.Contains(err.Error(), "grant requires privileged access") ||
 		!strings.Contains(err.Error(), "shoossh-privileged") {
 		t.Errorf("not switched on: %v", err)
@@ -722,6 +741,7 @@ func TestGrantRequiresPrivilege(t *testing.T) {
 	f2 := newFixture(t, "allow alice "+tenant+":"+userOID+" "+userUPN+"\n")
 	f2.v.UserRules = []UserRule{{Options: authid.Options{PrivilegeRequired: true}, Identity: Identity{Tenant: tenant, Object: userOID}, UPN: userUPN, Source: "file:1"}}
 	c2 := f2.v1Claims()
+	c2["roles"] = []string{"access.privileged"}
 	if _, err := f2.check("alice", c2); err == nil || !strings.Contains(err.Error(), "grant requires privileged access") {
 		t.Errorf("an unmarked grant got round the option: %v", err)
 	}
@@ -729,14 +749,14 @@ func TestGrantRequiresPrivilege(t *testing.T) {
 		t.Errorf("switched on: %v", err)
 	}
 
-	// The host's privileged_role applies to it as well.
-	f3 := newFixture(t, "privileged_role SSH.Privileged\nallow alice privilege=\"required\" "+tenant+":"+userOID+" "+userUPN+"\n")
+	// The role is needed for it as well.
+	f3 := newFixture(t, "allow alice privilege=\"required\" "+tenant+":"+userOID+" "+userUPN+"\n")
 	f3.v.Account = &Account{Name: "alice", UID: 1001, Groups: []string{"alice"}}
 	c3 := f3.v1Claims()
-	if _, err := f3.checkElevated("alice", c3); err == nil || !strings.Contains(err.Error(), "SSH.Privileged") {
+	if _, err := f3.checkElevated("alice", c3); err == nil || !strings.Contains(err.Error(), "access.privileged") {
 		t.Errorf("without the role: %v", err)
 	}
-	c3["roles"] = []string{"SSH.Privileged"}
+	c3["roles"] = []string{"access.privileged"}
 	if _, err := f3.checkElevated("alice", c3); err != nil {
 		t.Errorf("with the role: %v", err)
 	}
@@ -782,4 +802,39 @@ func parseTestConfig(text string) (*Config, error) {
 	}
 	c.Allow = append(c.Allow, rules...)
 	return c, nil
+}
+
+// A refusal of a token Entra signed carries its claims, for the log; one
+// whose signature doesn't verify carries none.
+func TestTokenDeniedCarriesClaims(t *testing.T) {
+	f := newFixture(t, "")
+	c := f.v1Claims()
+	c["scp"] = "SSH.login"
+	c["roles"] = []string{"access.privileged"}
+	_, err := f.check("claude", c)
+	var d *TokenDenied
+	if !errors.As(err, &d) || d.Claims == nil {
+		t.Fatalf("scope refused: %v", err)
+	}
+	desc := d.Claims.Describe()
+	for _, want := range []string{`scp="SSH.login"`, `roles="access.privileged"`, `oid="` + userOID + `"`} {
+		if !strings.Contains(desc, want) {
+			t.Errorf("describe lacks %s: %s", want, desc)
+		}
+	}
+	// A refusal later on, for the account, carries them too.
+	if _, err := f.check("bob", f.v1Claims()); !errors.As(err, &d) {
+		t.Errorf("no grant: %v", err)
+	}
+	// Signed by another key: nothing to vouch for the claims.
+	other, _ := rsa.GenerateKey(rand.Reader, 2048)
+	k, typ := f.offer(f.sign(f.v1Claims(), other))
+	if _, err := f.v.Check(context.Background(), "claude", typ, k); err == nil || errors.As(err, &d) {
+		t.Errorf("forged token: %v", err)
+	}
+	// Allowed: the scopes are in the result.
+	res, err := f.check("claude", f.v1Claims())
+	if err != nil || len(res.Scopes) == 0 {
+		t.Errorf("allowed: %+v, %v", res, err)
+	}
 }

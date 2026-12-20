@@ -9,9 +9,11 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
+	"github.com/shoossh/shoossh/internal/sshcert"
 	"golang.org/x/crypto/ssh"
 	sshagent "golang.org/x/crypto/ssh/agent"
 )
@@ -32,8 +34,13 @@ type Agent struct {
 	// privCert, if set, also lists the privileged principal. It's offered
 	// second, so hosts use it only when they require it, and signing with
 	// it is a privileged request: see SetPrivileged.
-	privCert   *ssh.Certificate
-	extensions map[string]ExtensionFunc
+	privCert *ssh.Certificate
+	// pamCert and pamPrivCert carry the token for the PAM scope. They're
+	// never in List, so ssh never offers them; a PAM helper asks for them
+	// with sshcert.PAMCertificatesExtension, and they sign only PAM
+	// challenges.
+	pamCert, pamPrivCert *ssh.Certificate
+	extensions           map[string]ExtensionFunc
 	// confirmMode and ask: see SetConfirm. askMu keeps to one question at
 	// a time.
 	confirmMode ConfirmMode
@@ -64,8 +71,9 @@ type Agent struct {
 type ExtensionFunc func(contents []byte) ([]byte, error)
 
 // HandleExtension registers fn for extension requests of type name, such as
-// refresh-token@shoossh.org. Only the user's own processes can connect to
-// the agent.
+// refresh-token@shoossh.org. These control the agent, so they're answered
+// only on its control socket (see Control), never on the socket ssh uses,
+// which ssh -A and PuTTY forward to servers.
 func (a *Agent) HandleExtension(name string, fn ExtensionFunc) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -111,11 +119,49 @@ func (a *Agent) SetPrivilegedCertificate(cert *ssh.Certificate) error {
 	return nil
 }
 
+// SetPAMCertificates sets the PAM certificates, ordinary and privileged,
+// or removes them with nil. They must be for the agent's key.
+func (a *Agent) SetPAMCertificates(cert, priv *ssh.Certificate) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for _, c := range []*ssh.Certificate{cert, priv} {
+		if c != nil && !bytes.Equal(c.Key.Marshal(), a.signer.PublicKey().Marshal()) {
+			return errors.New("agent: certificate is for a different key")
+		}
+	}
+	a.pamCert, a.pamPrivCert = cert, priv
+	return nil
+}
+
+// pamCertificates returns the current PAM certificates, ordinary first,
+// leaving out expired ones, and the privileged one while privileged
+// requests are denied.
+func (a *Agent) pamCertificates() []*ssh.Certificate {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	now := a.now().Unix()
+	var certs []*ssh.Certificate
+	if c := a.pamCert; c != nil && now < int64(c.ValidBefore) {
+		certs = append(certs, c)
+	}
+	if c := a.pamPrivCert; c != nil && a.privMode != PrivilegedDeny && now < int64(c.ValidBefore) {
+		certs = append(certs, c)
+	}
+	return certs
+}
+
+// isPAMCert reports whether blob is one of the PAM certificates.
+func (a *Agent) isPAMCert(blob []byte) bool {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return isCert(a.pamCert, blob) || isCert(a.pamPrivCert, blob)
+}
+
 // ClearCertificate stops offering the certificates, such as on signing out.
 func (a *Agent) ClearCertificate() {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.cert, a.privCert = nil, nil
+	a.cert, a.privCert, a.pamCert, a.pamPrivCert = nil, nil, nil, nil
 }
 
 // SetIdentity replaces both the key and the certificate, for when signing in
@@ -131,7 +177,7 @@ func (a *Agent) SetIdentity(key crypto.Signer, cert *ssh.Certificate) error {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	a.signer, a.cert, a.privCert = signer, cert, nil
+	a.signer, a.cert, a.privCert, a.pamCert, a.pamPrivCert = signer, cert, nil, nil, nil
 	return nil
 }
 
@@ -211,15 +257,17 @@ func (a *Agent) signable(key ssh.PublicKey) (*addedKey, error) {
 	return a.addedKey(key.Marshal()), nil
 }
 
-// signShoossh signs for the current certificate or its key.
+// signShoossh signs for the current certificate or its key, or for a
+// current PAM certificate.
 func (a *Agent) signShoossh(key ssh.PublicKey, data []byte, flags sshagent.SignatureFlags) (*ssh.Signature, error) {
 	signer, cert := a.identity()
-	if cert == nil {
+	blob := key.Marshal()
+	isPAM := slices.ContainsFunc(a.pamCertificates(), func(c *ssh.Certificate) bool { return bytes.Equal(blob, c.Marshal()) })
+	if cert == nil && !isPAM {
 		return nil, errors.New("agent: no current shoossh certificate")
 	}
-	blob := key.Marshal()
 	priv := a.privileged()
-	if !bytes.Equal(blob, cert.Marshal()) && !bytes.Equal(blob, signer.PublicKey().Marshal()) &&
+	if !isPAM && !bytes.Equal(blob, cert.Marshal()) && !bytes.Equal(blob, signer.PublicKey().Marshal()) &&
 		(priv == nil || !bytes.Equal(blob, priv.Marshal())) {
 		return nil, errors.New("agent: unknown key")
 	}
@@ -232,8 +280,24 @@ func (a *Agent) signShoossh(key ssh.PublicKey, data []byte, flags sshagent.Signa
 // Signers implements agent.Agent. The agent never hands out its key.
 func (a *Agent) Signers() ([]ssh.Signer, error) { return nil, ErrReadOnly }
 
-// Extension implements agent.ExtendedAgent.
+// Extension implements agent.ExtendedAgent, for the socket ssh uses, which
+// may be forwarded to servers: it answers only
+// sshcert.PAMCertificatesExtension. The extensions registered with
+// HandleExtension, which control the agent, are answered only on the
+// control socket.
 func (a *Agent) Extension(name string, contents []byte) ([]byte, error) {
+	if name == sshcert.PAMCertificatesExtension {
+		if a.Locked() {
+			return nil, ErrLocked
+		}
+		return append([]byte{agentSuccess}, sshcert.MarshalCertificates(a.pamCertificates())...), nil
+	}
+	return nil, sshagent.ErrExtensionUnsupported
+}
+
+// controlExtension answers an extension on the control socket: those
+// registered with HandleExtension, then the rest as Extension does.
+func (a *Agent) controlExtension(name string, contents []byte) ([]byte, error) {
 	a.mu.RLock()
 	fn := a.extensions[name]
 	refused := a.locked && !a.whenLocked[name]
@@ -242,7 +306,7 @@ func (a *Agent) Extension(name string, contents []byte) ([]byte, error) {
 		return nil, ErrLocked
 	}
 	if fn == nil {
-		return nil, sshagent.ErrExtensionUnsupported
+		return a.Extension(name, contents)
 	}
 	reply, err := fn(contents)
 	if err != nil {
@@ -255,7 +319,8 @@ func (a *Agent) Extension(name string, contents []byte) ([]byte, error) {
 // reply as the whole response message, so it must start with a message type.
 const agentSuccess = 6
 
-// CallExtension sends an extension request to the agent at address and
+// CallExtension sends an extension request to the agent at address, its
+// control socket for the extensions registered with HandleExtension, and
 // returns its reply.
 func CallExtension(address, name string, contents []byte) ([]byte, error) {
 	conn, err := Dial(address)

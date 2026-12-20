@@ -292,7 +292,7 @@ func TestRenewsWhenPrivilegedAccessEnds(t *testing.T) {
 	r.Issue = func(ctx context.Context) (*Issued, error) {
 		iss, err := f.issue(ctx)
 		if err == nil {
-			iss.PrivilegedUntil, iss.Roles = until, []string{"SSH.Privileged"}
+			iss.PrivilegedUntil, iss.Roles = until, []string{"access.privileged"}
 		}
 		return iss, err
 	}

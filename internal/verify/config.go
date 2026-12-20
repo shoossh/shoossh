@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/shoossh/shoossh/internal/authid"
+	"github.com/shoossh/shoossh/internal/sshcert"
 )
 
 // DefaultConfigPath is where sshd's AuthorizedKeysCommand looks by default.
@@ -22,16 +23,14 @@ const DefaultConfigPath = "/etc/shoossh/verifier.conf"
 //	audience  <API Application ID URI or application ID>   (repeatable)
 //	client    <client application ID>                      (optional, repeatable)
 //	scope     ssh.login                                    (default ssh.login)
+//	pam_scope pam.login                                    (default pam.login)
 //	authorized_identities yes                              (default; or no)
 //	identities_helper /usr/libexec/shoossh/read-identities (default)
 //	identities_dir /etc/shoossh/authorized_identities.d   (default; or none)
 //	gecos_identities no                                    (default; or yes)
 //	gecos_uid_range <min>-[<max>]                          (default UID_MIN-UID_MAX)
-//	require_role <app role>                                (optional, repeatable)
-//	upn_change_role <app role>                             (optional, repeatable)
+//	tid_oid_match_only no                                  (default; or yes)
 //	login_group <group>                                    (optional, repeatable)
-//	privileged_role <app role>                             (optional, repeatable)
-//	privileged_principal shoossh-privileged                (optional)
 //	privileged_group <group>                               (optional, repeatable)
 //	privileged_user <unix-user>                            (optional, repeatable)
 //	privileged_uid_below <uid>                             (default UID_MIN, or 1000)
@@ -46,9 +45,10 @@ const DefaultConfigPath = "/etc/shoossh/verifier.conf"
 //
 // Each grant also names the user's UPN, and the token's UPN must match it:
 // a second check, so a renamed account stops working until its grants are
-// updated. A token holding one of the upn_change_role app roles may log in
-// even if its UPN doesn't match, as long as the object ID does: a way to
-// let renamed users in, from Entra, while their grants are fixed.
+// updated. With tid_oid_match_only, a token holding the
+// access.tid_oid_match_only app role may log in even if its UPN doesn't
+// match, as long as the tenant and object IDs do: a way to let renamed
+// users in, from Entra, while their grants are fixed.
 //
 // The server's grants are allow lines,
 //
@@ -89,18 +89,14 @@ const DefaultConfigPath = "/etc/shoossh/verifier.conf"
 //
 // Two restrictions limit which accounts shoossh may log in to at all,
 // whatever the grants say. With login_group, the account must be a member
-// of one of the groups: a host-side opt-in. With privileged_role, logging
-// in to a privileged account needs the token to hold one of the roles:
+// of one of the groups: a host-side opt-in. Logging in to a privileged
+// account always needs the token to hold the access.privileged role:
 // assigned per person in Entra, so it can be time-limited with PIM and
 // withdrawn centrally. Privileged means uid 0, a system account (uid below
 // privileged_uid_below, by default UID_MIN from /etc/login.defs), a member
 // of a privileged_group (by default docker, shadow and the other groups in
 // DefaultPrivilegedGroups, which give root without a password), or a
 // privileged_user.
-//
-// With require_role, a token must also hold at least one of the listed app
-// roles (from the roles claim, matched exactly) to log in at all: a gate on
-// top of the grants, such as keeping production hosts to a production role.
 //
 // issuer and jwks_uri override the Entra defaults derived from the tenant,
 // for tests and sovereign clouds.
@@ -109,7 +105,10 @@ type Config struct {
 	Audiences []string
 	Clients   []string
 	Scope     string
-	Allow     []Rule
+	// PAMScope is the scope a PAM certificate's token must hold, for
+	// 'shoossh pam-auth'; Scope is for SSH logins.
+	PAMScope string
+	Allow    []Rule
 	// AuthorizedIdentities turns per-user authorized_identities files on.
 	AuthorizedIdentities bool
 	// IdentitiesHelper reads a user's file as root, through sudo.
@@ -128,22 +127,13 @@ type Config struct {
 	// LoginDefsUIDs is UID_MIN and UID_MAX from /etc/login.defs, filled
 	// in by the caller; 0 where the file doesn't say.
 	LoginDefsUIDs UIDRange
-	// RequireRoles: if set, the token must hold at least one of these app
-	// roles.
-	RequireRoles []string
-	// UPNChangeRoles: a token holding one of these app roles may log in
-	// with a UPN that doesn't match its grant's.
-	UPNChangeRoles []string
+	// TIDOIDMatchOnly: a token holding sshcert.TIDOIDMatchOnlyRole may log
+	// in with a UPN that doesn't match its grant's.
+	TIDOIDMatchOnly bool
 	// Path is the file the configuration was loaded from, if any.
 	Path string
 	// LoginGroups: if set, the account must be in one of these groups.
 	LoginGroups []string
-	// PrivilegedRoles: if set, privileged accounts need one of these roles.
-	PrivilegedRoles []string
-	// PrivilegedPrincipal: if set, privileged accounts also need the
-	// certificate to list it: the privileged certificate, which the agent
-	// signs with only as the person's privileged_requests setting says.
-	PrivilegedPrincipal string
 	// PrivilegedGroups replaces DefaultPrivilegedGroups if set.
 	PrivilegedGroups []string
 	PrivilegedUsers  []string
@@ -220,6 +210,8 @@ func ParseConfig(r io.Reader) (*Config, error) {
 			c.Clients = append(c.Clients, f[1])
 		case "scope":
 			c.Scope = f[1]
+		case "pam_scope":
+			c.PAMScope = f[1]
 		case "identities_dir":
 			if f[1] != "none" && !strings.HasPrefix(f[1], "/") {
 				return nil, fmt.Errorf("line %d: identities_dir must be an absolute path, or none", n)
@@ -254,19 +246,17 @@ func ParseConfig(r io.Reader) (*Config, error) {
 				return nil, fmt.Errorf("line %d: identities_helper must be an absolute path", n)
 			}
 			c.IdentitiesHelper = f[1]
-		case "require_role":
-			c.RequireRoles = append(c.RequireRoles, f[1])
-		case "upn_change_role":
-			c.UPNChangeRoles = append(c.UPNChangeRoles, f[1])
+		case "tid_oid_match_only":
+			switch f[1] {
+			case "yes":
+				c.TIDOIDMatchOnly = true
+			case "no":
+				c.TIDOIDMatchOnly = false
+			default:
+				return nil, fmt.Errorf("line %d: tid_oid_match_only is yes or no", n)
+			}
 		case "login_group":
 			c.LoginGroups = append(c.LoginGroups, f[1])
-		case "privileged_role":
-			c.PrivilegedRoles = append(c.PrivilegedRoles, f[1])
-		case "privileged_principal":
-			if !validPrincipal(f[1]) {
-				return nil, fmt.Errorf("line %d: %q is not a valid principal name, such as shoossh-privileged", n, f[1])
-			}
-			c.PrivilegedPrincipal = f[1]
 		case "privileged_group":
 			c.PrivilegedGroups = append(c.PrivilegedGroups, f[1])
 		case "privileged_user":
@@ -294,6 +284,9 @@ func ParseConfig(r io.Reader) (*Config, error) {
 		case "cache":
 			c.CacheDir = f[1]
 		default:
+			if why, ok := goneDirectives[f[0]]; ok {
+				return nil, fmt.Errorf("line %d: %s is gone: %s; delete the line", n, f[0], why)
+			}
 			return nil, fmt.Errorf("line %d: unknown directive %q", n, f[0])
 		}
 	}
@@ -307,6 +300,9 @@ func ParseConfig(r io.Reader) (*Config, error) {
 	c.Tenant = strings.ToLower(c.Tenant)
 	if len(c.Audiences) == 0 {
 		return nil, fmt.Errorf("at least one audience is required")
+	}
+	if c.PAMScope == "" {
+		c.PAMScope = sshcert.DefaultPAMScope
 	}
 	if c.Scope == "" {
 		c.Scope = "ssh.login"
@@ -427,4 +423,13 @@ func (c *Config) checkTenant(r Rule) error {
 		return fmt.Errorf("allow %s %s: that identity is in tenant %s, but this verifier only accepts tenant %s", r.Principal, r.Identity, r.Identity.Tenant, c.Tenant)
 	}
 	return nil
+}
+
+// goneDirectives are settings shoossh no longer has, with why: a host
+// that still has one refuses to load rather than run without it.
+var goneDirectives = map[string]string{
+	"privileged_principal": "privileged accounts always need shoossh's privileged certificate",
+	"privileged_role":      "privileged accounts always need the " + sshcert.PrivilegedRole + " role",
+	"upn_change_role":      "use tid_oid_match_only yes, for the " + sshcert.TIDOIDMatchOnlyRole + " role",
+	"require_role":         "app roles have fixed names, and there's no role for logging in at all",
 }

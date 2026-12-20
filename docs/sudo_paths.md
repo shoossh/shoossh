@@ -13,11 +13,11 @@ flowchart TD
 
     subgraph shoossh ["shoossh: the same checks as an SSH login as alice"]
         pam --> agent{"alice's shoossh offers a<br/>certificate, locally or through<br/>a forwarded agent?"}
-        agent -- yes --> st{"Token valid and bound to<br/>the certificate's key?<br/>require_role"}
-        st -- pass --> sg{"Is this Entra user mapped<br/>to alice's own account?<br/>UPN matches, or upn_change_role"}
+        agent -- yes --> st{"Token valid and bound to<br/>the certificate's key?<br/>Scope pam.login?"}
+        st -- pass --> sg{"Is this Entra user mapped<br/>to alice's own account?<br/>UPN matches, or tid_oid_match_only<br/>and access.tid_oid_match_only"}
         sg -- yes --> sa{"login_group:<br/>alice in one?"}
-        sa -- "yes, or not set" --> s1{"The privileged certificate?<br/>(lists privileged_principal,<br/>default shoossh-privileged)"}
-        s1 -- yes --> s2{"Token holds privileged_role<br/>(default SSH.Privileged)?"}
+        sa -- "yes, or not set" --> s1{"The privileged certificate?<br/>(lists shoossh-privileged)"}
+        s1 -- yes --> s2{"Token holds<br/>access.privileged?"}
         s2 -- yes --> s3{"alice's shoossh approves this sudo?<br/>client: privileged_requests<br/>and its pop-up"}
     end
 
@@ -57,14 +57,12 @@ The grant checked is for alice's own account, not root: `sudo` decides what alic
 
 | Setting | Where | Applies to `sudo` | Default |
 |---|---|---|---|
-| `tenant`, `audience`, `client`, `scope` | `verifier.conf` | as for an SSH login as the person's own account | `scope ssh.login` |
-| `require_role` | `verifier.conf` | as for an SSH login as the person's own account | none |
+| `tenant`, `audience`, `client` | `verifier.conf` | as for an SSH login as the person's own account | – |
+| `pam_scope` | `verifier.conf` | the scope the PAM certificate's token must hold | `pam.login` |
 | `allow` lines | `authorized_identities.d/*.conf` | as for an SSH login as the person's own account | none |
 | `authorized_identities` | `verifier.conf` | as for an SSH login as the person's own account | on |
 | `gecos_identities`, `gecos_uid_range` | `verifier.conf` | as for an SSH login as the person's own account | off; `UID_MIN`–`UID_MAX` |
-| `upn_change_role` | `verifier.conf` | as for an SSH login as the person's own account | none |
+| `tid_oid_match_only` | `verifier.conf` | as for an SSH login as the person's own account | no |
 | `login_group` | `verifier.conf` | as for an SSH login as the person's own account | none |
-| `privileged_principal` | `verifier.conf` | the privileged certificate is always needed | `shoossh-privileged` |
-| `privileged_role` | `verifier.conf` | the role is always needed | `SSH.Privileged` |
 | `privileged_requests` | client, or policy | pop-up or refusal for each privileged PAM challenge, such as sudo | `ask-when-off` |
 | `sudoers` | `/etc/sudoers` | before shoossh | sudo's |

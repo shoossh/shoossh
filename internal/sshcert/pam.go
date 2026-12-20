@@ -175,3 +175,56 @@ func printable(s string) bool {
 		return !unicode.IsPrint(r) || unicode.IsSpace(r)
 	}) < 0
 }
+
+// PAMCertificatesExtension is the agent protocol extension (an
+// SSH_AGENTC_EXTENSION request) that asks the shoossh agent for its PAM
+// certificates: certificates whose token is for the PAM scope, not for
+// SSH logins. They're kept out of the ordinary key list, so ssh never
+// offers them to SSH servers; a PAM helper asks for them by name. The
+// request has no contents; the reply, after SSH_AGENT_SUCCESS, is a
+// sequence of SSH strings, each a certificate blob, ordinary first.
+const PAMCertificatesExtension = "pam-certificates@shoossh.org"
+
+// DefaultPAMScope is the scope a PAM certificate's token must hold.
+const DefaultPAMScope = "pam.login"
+
+// maxPAMCertificates bounds the certificates in a reply.
+const maxPAMCertificates = 4
+
+// MarshalCertificates encodes certificates for a PAMCertificatesExtension
+// reply.
+func MarshalCertificates(certs []*ssh.Certificate) []byte {
+	var b []byte
+	for _, c := range certs {
+		b = append(b, ssh.Marshal(struct{ Blob []byte }{c.Marshal()})...)
+	}
+	return b
+}
+
+// ParseCertificates decodes a PAMCertificatesExtension reply.
+func ParseCertificates(b []byte) ([]*ssh.Certificate, error) {
+	var certs []*ssh.Certificate
+	for len(b) > 0 {
+		if len(certs) == maxPAMCertificates {
+			return nil, errors.New("too many certificates")
+		}
+		var item struct {
+			Blob []byte
+			Rest []byte `ssh:"rest"`
+		}
+		if err := ssh.Unmarshal(b, &item); err != nil {
+			return nil, err
+		}
+		pub, err := ssh.ParsePublicKey(item.Blob)
+		if err != nil {
+			return nil, err
+		}
+		cert, ok := pub.(*ssh.Certificate)
+		if !ok {
+			return nil, errors.New("not a certificate")
+		}
+		certs = append(certs, cert)
+		b = item.Rest
+	}
+	return certs, nil
+}

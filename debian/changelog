@@ -1,3 +1,25 @@
+shoossh (0.3.5) unstable; urgency=medium
+
+  * PAM uses its own scope, pam.login, beside ssh.login: the agent holds
+    a second token for it and hands its certificates to the PAM helper
+    through the pam-certificates@shoossh.org agent extension. Add the
+    pam.login scope to the app registration and consent to it.
+  * Fixed app role names: access.privileged (always needed for privileged
+    accounts and privileged PAM services) and access.tid_oid_match_only.
+    The settings privileged_principal, privileged_role, require_role and
+    upn_change_role are gone; tid_oid_match_only yes|no replaces the last.
+  * Privileged accounts always need the privileged certificate.
+  * The agent's control extensions move to a separate local-only socket
+    (control.sock; on Windows a pipe that refuses remote clients), so a
+    forwarded agent can't reach them.
+  * Logs show the token's scopes and roles, on ALLOW and DENY lines.
+  * Windows: ssh:// links open an OpenSSH connection through shoossh,
+    after asking. 'shoossh ssh-links on|off'; the installer registers
+    them unless another program has them (SSH_URL_HANDLER=0 to skip).
+  * Fix the shoossh-verifier debconf templates.
+
+ -- David Cureton <david.cureton@dcureton.com>  Sun, 20 Dec 2026 23:06:46 +1100
+
 shoossh (0.3.0) unstable; urgency=medium
 
   * A new start: hosts and clients are installed afresh, with no upgrade

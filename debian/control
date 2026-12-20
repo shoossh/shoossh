@@ -46,10 +46,8 @@ Description: sudo and other PAM services without a password, using a shoossh pas
  Lets sudo accept a shoossh pass instead of the account's password. When
  someone runs sudo, shoossh asks their SSH agent (forwarded with ssh -A,
  or local) for its shoossh certificate and checks it as it checks an SSH
- login to the same account. It must also list the privileged principal,
- meaning privileged access is switched on in the tray, and its Entra token
- must hold the privileged role (SSH.Privileged unless the host sets
- privileged_role). The agent then signs a fresh challenge, and can ask the
+ login to the same account. For sudo, it must be the privileged
+ certificate, and its Entra token must hold the access.privileged role. The agent then signs a fresh challenge, and can ask the
  person with a pop-up first.
  .
  It displaces /etc/pam.d/sudo and /etc/pam.d/sudo-i with files that try

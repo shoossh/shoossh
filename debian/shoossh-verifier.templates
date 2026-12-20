@@ -29,26 +29,23 @@ Description: API audiences:
  under "Expose an API", without a scope such as /ssh.login. Separate
  several with spaces.
 
-Template: shoossh-verifier/require_roles
-Type: string
-Default:
-Description: Required app roles (optional):
- If set, this host refuses any token that holds none of these app roles,
- whatever the grants say; it doesn't let anyone in by itself. For
- example, give production hosts SSH.Prod. Separate several with spaces.
- Role values are matched exactly, case included.
-
-Template: shoossh-verifier/upn_change_roles
-Type: string
-Default: SSH.UPNChange
-Description: App role that relaxes the UPN check (optional):
- Every grant also names the user's UPN, and the token's UPN must match it.
- When someone's UPN changes, their grants stop working until they are
- updated. A token holding one of these app roles may log in even if its
- UPN doesn't match, as long as its object ID does. Assign the role to a
- renamed user in Entra while their grants are fixed, then remove it. The
- default, SSH.UPNChange, is the role the shoossh app registration
- defines. Leave this empty for no way round the check.
+Template: shoossh-verifier/tid_oid_match_only
+Type: boolean
+Default: false
+Description: Let holders of access.tid_oid_match_only skip the UPN check?
+ Every grant names the user's tenant ID and object ID, which decide the
+ login, and their UPN, which the token's UPN must also match. When
+ someone's UPN changes, their grants stop working until they're updated.
+ .
+ If you choose yes, a token holding the access.tid_oid_match_only app role
+ may log in on its tenant ID and object ID alone, even if its UPN doesn't
+ match. Assign the role to a renamed user in Entra while their grants are
+ fixed, then remove it. Every such login is logged.
+ .
+ Logging in to a privileged account (root, an account with a uid below
+ UID_MIN, or a member of a group that gives root without a password, such
+ as docker) always needs the access.privileged app role and shoossh's
+ privileged certificate, which asks the person with a pop-up first.
 
 Template: shoossh-verifier/login_groups
 Type: string
@@ -59,36 +56,6 @@ Description: Only allow shoossh logins to accounts in this group (optional):
  The package creates the group shoossh-users for this; add an account to
  it with 'usermod -aG shoossh-users <account>', root included if root
  should be reachable. Leave this empty to allow any account with a grant.
-
-Template: shoossh-verifier/privileged_roles
-Type: string
-Default: SSH.Privileged
-Description: App role needed for privileged accounts (optional):
- If set, logging in to a privileged account needs the token to hold one
- of these app roles, assigned per person in Entra (and time-limited with
- PIM, if you use it). Privileged means root or any uid 0 account, a system
- account (uid below UID_MIN in /etc/login.defs), or a member of a group
- that gives root without a password: docker, lxd, libvirt, disk, shadow
- or staff. Members of sudo aren't counted: what an account may do once
- logged in is for sudo's own settings. Add 'privileged_group' lines to
- verifier.conf to change the list. The default, SSH.Privileged, is the
- role the shoossh app registration defines. Leave this empty for no extra
- check.
-
-Template: shoossh-verifier/privileged_switch
-Type: boolean
-Default: false
-Description: Require privileged access for privileged accounts?
- If you choose yes, logging in to a privileged account needs shoossh's
- privileged certificate. Using it is a privileged request: the person's
- shoossh asks them with a pop-up first, unless they've switched privileged
- access on in the tray for a while. So a mistake, a script running as
- them, or a server they forward their agent to can't reach root without
- their OK.
- .
- shoossh has a privileged certificate only for people whose token holds
- the privileged role (SSH.Privileged by default), so use it together with
- the app role above. It narrows their access and never widens it.
 
 Template: shoossh-verifier/configure_sshd
 Type: boolean

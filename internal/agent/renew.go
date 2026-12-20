@@ -35,6 +35,10 @@ type Issued struct {
 	// PrivilegedUntil is set while privileged access is switched on; the
 	// status is updated when it ends.
 	PrivilegedUntil time.Time
+	// PAMCert and PAMPrivCert carry the token for the PAM scope, if there
+	// is one; PAMError says why there isn't, for the status.
+	PAMCert, PAMPrivCert *ssh.Certificate
+	PAMError             string
 }
 
 // State is the agent's renewal state, as shown to the user.
@@ -62,12 +66,19 @@ type Status struct {
 	NextAttempt time.Time `json:"next_attempt,omitzero"`
 	LastError   string    `json:"last_error,omitempty"`
 	Socket      string    `json:"socket,omitempty"`
+	// ControlSocket is where shoossh's own commands reach the agent's
+	// control extensions; never forwarded.
+	ControlSocket string `json:"control_socket,omitempty"`
 	// Roles are the current access token's app roles.
 	Roles []string `json:"roles,omitempty"`
 	// PrivilegedUntil is set while privileged access is switched on.
 	PrivilegedUntil time.Time `json:"privileged_until,omitzero"`
-	PID             int       `json:"pid"`
-	UpdatedAt       time.Time `json:"updated_at"`
+	// PAM: the agent holds PAM certificates, so it can answer PAM
+	// challenges, such as for sudo; PAMError says why not.
+	PAM       bool      `json:"pam,omitempty"`
+	PAMError  string    `json:"pam_error,omitempty"`
+	PID       int       `json:"pid"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 const (
@@ -167,6 +178,9 @@ func (r *Renewer) Step(ctx context.Context) time.Time {
 		if setErr == nil {
 			setErr = r.Agent.SetPrivilegedCertificate(issued.PrivCert)
 		}
+		if setErr == nil {
+			setErr = r.Agent.SetPAMCertificates(issued.PAMCert, issued.PAMPrivCert)
+		}
 		if setErr != nil {
 			r.retry(now, setErr)
 			break
@@ -182,6 +196,8 @@ func (r *Renewer) Step(ctx context.Context) time.Time {
 			CertExpires:     issued.Expires,
 			Roles:           issued.Roles,
 			PrivilegedUntil: issued.PrivilegedUntil,
+			PAM:             issued.PAMCert != nil,
+			PAMError:        issued.PAMError,
 		}
 	case errors.Is(err, ErrSignedOut):
 		// Also here, not only when signing out: a renewal that was under

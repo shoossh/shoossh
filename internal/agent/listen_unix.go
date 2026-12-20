@@ -15,6 +15,11 @@ import (
 // DefaultAddress is the agent's Unix socket, in the shoossh directory.
 func DefaultAddress(dir string) string { return filepath.Join(dir, "agent.sock") }
 
+// ControlAddress is the agent's control socket, in the shoossh directory:
+// for shoossh's own commands and the tray, never in SSH_AUTH_SOCK, so ssh
+// never forwards it.
+func ControlAddress(dir string) string { return filepath.Join(dir, "control.sock") }
+
 // Listen creates the agent's Unix socket, readable only by the current user.
 // A socket left behind by an agent that is no longer running is replaced.
 func Listen(address string) (net.Listener, error) {

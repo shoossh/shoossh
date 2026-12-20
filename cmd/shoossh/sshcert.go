@@ -43,8 +43,7 @@ Run it again for a new certificate when the token expires.
 
 With --privileged, the certificate also lists the privileged principal, so
 hosts that ask for privileged access accept it for privileged accounts such
-as root. It needs the privileged role (SSH.Privileged, or
-SHOOSSH_PRIVILEGED_ROLE) in the token.`,
+as root. It needs the privileged role, access.privileged, in the token.`,
 		RunE: func(cmd *cli.Command, _ []string) error {
 			s, key, _, err := loadSignedIn(g)
 			if err != nil {
