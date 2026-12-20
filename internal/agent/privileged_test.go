@@ -64,11 +64,17 @@ func TestPrivilegedRequests(t *testing.T) {
 	if err := sign(cert, loginData("root", priv)); err == nil || len(asked) != 1 {
 		t.Errorf("bare key for a privileged login: %v, asked %d", err, len(asked))
 	}
-	// A sudo challenge is privileged whichever key it's for.
+	// A privileged PAM challenge is privileged whichever key it's for.
 	asked = nil
-	sudo := sshcert.SudoChallenge{Host: "web1", User: "alice", Nonce: make([]byte, 32)}.Marshal()
-	if err := sign(cert, sudo); err == nil || len(asked) != 1 || !asked[0].Sudo || !asked[0].Privileged {
+	sudo := sshcert.PAMChallenge{Host: "web1", Service: "sudo", User: "alice", Privileged: true, Nonce: make([]byte, 32)}.Marshal()
+	if err := sign(cert, sudo); err == nil || len(asked) != 1 || !asked[0].PAM || asked[0].PAMService != "sudo" || !asked[0].Privileged {
 		t.Errorf("sudo: %v, asked %+v", err, asked)
+	}
+	// One that isn't follows confirm_logins: none here.
+	asked = nil
+	lock := sshcert.PAMChallenge{Host: "web1", Service: "vlock", User: "alice", Nonce: make([]byte, 32)}.Marshal()
+	if err := sign(cert, lock); err != nil || len(asked) != 0 {
+		t.Errorf("ordinary PAM: %v, asked %d", err, len(asked))
 	}
 
 	// Switched on: no pop-up.

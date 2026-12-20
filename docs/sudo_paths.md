@@ -66,5 +66,5 @@ The grant checked is for alice's own account, not root: `sudo` decides what alic
 | `login_group` | `verifier.conf` | as for an SSH login as the person's own account | none |
 | `privileged_principal` | `verifier.conf` | the privileged certificate is always needed | `shoossh-privileged` |
 | `privileged_role` | `verifier.conf` | the role is always needed | `SSH.Privileged` |
-| `privileged_requests` | client, or policy | pop-up or refusal for each sudo challenge | `ask-when-off` |
+| `privileged_requests` | client, or policy | pop-up or refusal for each privileged PAM challenge, such as sudo | `ask-when-off` |
 | `sudoers` | `/etc/sudoers` | before shoossh | sudo's |

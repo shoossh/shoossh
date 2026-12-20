@@ -226,6 +226,15 @@ The pop-up names the account, and the server when your `~/.ssh/known_hosts` name
 
 The pop-up shows the account and the server in bold. On Linux it uses `zenity` when it's installed, and otherwise the standard `ssh-askpass` dialog, in plain text: install the `zenity` or `ssh-askpass` package. Setting `SSH_ASKPASS`, to `ksshaskpass` for example, picks that program instead. Without either, or without a desktop, logins that need confirming are refused. Every request to sign goes in the agent's log, whether or not you were asked: the account, the server, and whether it was signed. `shoossh agent --confirm all` sets it on the command line. Where your organisation sets it, the Settings page shows it read-only; otherwise the stricter of the setting and `--confirm` applies.
 
+## sudo and other PAM requests
+
+When a server's sudo (or another PAM service set up for shoossh) asks for your shoossh pass, the pop-up says so: *Let alice run sudo on web1 (SHA256:…) without a password*. The server signs each request with its SSH host key, so shoossh knows which server is asking by that key, not by the name it gives itself. When it can be sure the request comes straight from that server, the pop-up offers two more answers:
+
+- **Yes, on this host for 1 hour**: requests from that server, by its host key, go ahead without asking for an hour. Given to sudo, it covers sudo too; given to a request that raises no rights, only those. It's kept in memory, so restarting the agent forgets it.
+- **Always on this host**: only for requests that raise no rights, never for sudo. It's kept in `allowed_hosts` in shoossh's folder. `shoossh hosts` lists those hosts, and `shoossh hosts forget <fingerprint>` (or `forget all`) stops allowing them.
+
+shoossh is sure when the request comes through agent forwarding from the same server (OpenSSH 8.9 or later), or from a program on your own computer, checked against its own host keys. If a request names one server but comes through another, as a relay would, the pop-up warns you and offers only Yes and No; that's also what you see for a sudo two hops away. With PuTTY or an older OpenSSH, it can't tell, so it offers only Yes and No. With **Privileged requests** set to `ask`, sudo is never allowed for a while.
+
 ## Good to know
 
 - **Your sign-in isn't saved to disk.** After you restart the computer, or quit the tray app, you sign in again. The tray app does this by itself when it starts, often without a prompt if your browser is still signed in to Microsoft.

@@ -76,7 +76,7 @@ write_config() {
 		fi
 		# Settings the questions don't cover, kept from the current file.
 		if [ -r "$CONF" ]; then
-			kept=$(grep -E '^[[:space:]]*(privileged_group|privileged_user|privileged_uid_below|authorized_identities|identities_helper|identities_dir|gecos_identities|gecos_uid_range|issuer|jwks_uri|scope)[[:space:]]' "$CONF" | grep -Ev '^[[:space:]]*scope[[:space:]]+ssh\.login[[:space:]]*(#.*)?$' || true)
+			kept=$(grep -E '^[[:space:]]*(privileged_group|privileged_user|privileged_uid_below|privileged_service|authorized_identities|identities_helper|identities_dir|gecos_identities|gecos_uid_range|issuer|jwks_uri|scope)[[:space:]]' "$CONF" | grep -Ev '^[[:space:]]*scope[[:space:]]+ssh\.login[[:space:]]*(#.*)?$' || true)
 			if [ -n "$kept" ]; then
 				echo
 				echo "# Kept from the previous file."
@@ -211,8 +211,9 @@ configure)
 		install -o shoossh -g adm -m 640 /dev/null "$LOG"
 	fi
 
-	db_get shoossh-verifier/tenant
-	if [ -z "$RET" ]; then
+	db_get shoossh-verifier/tenant; t=$RET
+	db_get shoossh-verifier/clients
+	if [ -z "$t" ] || [ -z "$(echo "$RET" | tr -d '[:space:]')" ]; then
 		echo "shoossh-verifier: installed, but not configured: sshd is unchanged." >&2
 		echo "To set up shoossh logins, run 'sudo dpkg-reconfigure shoossh-verifier'." >&2
 		unconfigure_sshd

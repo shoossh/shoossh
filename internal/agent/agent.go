@@ -44,6 +44,11 @@ type Agent struct {
 	// privMode and privOn: see SetPrivileged.
 	privMode PrivilegedMode
 	privOn   func() bool
+	// always, hostGrants: hosts allowed for PAM requests (see hosts.go).
+	// localHostKeys, if set, replaces reading this computer's host keys.
+	always        AlwaysHosts
+	hostGrants    map[string]hostGrant
+	localHostKeys func() []ssh.PublicKey
 	// added: keys added with ssh-add, in the order added.
 	added []*addedKey
 	// locked by ssh-add -x, with a salted hash of the passphrase.

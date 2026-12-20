@@ -35,7 +35,7 @@ func newTestRoot(ran *got, dir *string, changed *bool) (*Command, *loginOpts) {
 		Args: MaximumNArgs(1), RunE: run}
 	verify := &Command{Use: "verify", Short: "Check a certificate", Args: ExactArgs(3), RunE: run}
 	verify.Flags().StringVar(&o.connection, "connection", "", "sshd's %C")
-	hidden := &Command{Use: "pam-sudo", Hidden: true, Short: "PAM", RunE: run}
+	hidden := &Command{Use: "pam-auth", Hidden: true, Short: "PAM", RunE: run}
 	root.AddCommand(login, logout, priv, verify, hidden)
 	return root, o
 }
@@ -157,7 +157,7 @@ func TestHelpAndVersion(t *testing.T) {
 	if strings.Index(out, "  help ") > strings.Index(out, "  login ") || strings.Index(out, "  help ") < strings.Index(out, "Available Commands") {
 		t.Errorf("help should be listed in order:\n%s", out)
 	}
-	if strings.Contains(out, "pam-sudo") {
+	if strings.Contains(out, "pam-auth") {
 		t.Error("a hidden command is listed")
 	}
 

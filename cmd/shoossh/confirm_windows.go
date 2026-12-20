@@ -28,14 +28,14 @@ const idYes = 6
 
 // askUser asks in shoossh's own dialog, with names in bold, or if that
 // can't open, a message box.
-func askUser(title string, m message, timeout time.Duration) (agent.Answer, error) {
-	if answer, err := askDialog(title, m, timeout); err == nil {
+func askUser(title string, m message, timeout time.Duration, choices askChoices) (agent.Answer, error) {
+	if answer, err := askDialog(title, m, timeout, choices); err == nil {
 		return answer, nil
 	}
 	return askMessageBox(title, m.plain(), timeout)
 }
 
-// askMessageBox shows a Yes/No message box, No by default so a stray Enter
+// askMessageBox shows a Yes/No message box, without the choices,, No by default so a stray Enter
 // refuses, on top of other windows. It returns an error only when it
 // couldn't ask.
 func askMessageBox(title, text string, timeout time.Duration) (agent.Answer, error) {

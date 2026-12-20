@@ -10,21 +10,4 @@ set -e
 
 #DEBHELPER#
 
-if [ "$1" = configure ]; then
-	# Before 0.2.19 this package added its line to sudo's own file, which
-	# is now the displaced original: take that line back out.
-	for f in /etc/pam.d/sudo.shoossh-orig /etc/pam.d/sudo-i.shoossh-orig; do
-		if [ -f "$f" ] && grep -qF '# shoossh-sudo' "$f"; then
-			tmp=$(mktemp "$f.XXXXXX")
-			grep -vF '# shoossh-sudo' "$f" > "$tmp" || true
-			chmod --reference="$f" "$tmp"
-			chown --reference="$f" "$tmp"
-			mv "$tmp" "$f"
-		fi
-	done
-	if [ -z "$2" ] || dpkg --compare-versions "$2" lt 0.2.19; then
-		echo "shoossh-sudo: sudo and sudo -i now accept a shoossh pass, with privileged access switched on, instead of a password." >&2
-	fi
-fi
-
 exit 0

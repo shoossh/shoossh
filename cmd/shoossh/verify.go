@@ -204,6 +204,16 @@ func printConfigSummary(out io.Writer, path string, c *verify.Config) {
 		}
 		fmt.Fprintln(out)
 	}
+	services := c.PrivilegedServices
+	if len(services) == 0 {
+		services = verify.DefaultPrivilegedServices
+	}
+	roles := c.PrivilegedRoles
+	if len(roles) == 0 {
+		roles = []string{verify.DefaultPrivilegedRole}
+	}
+	fmt.Fprintf(out, "  PAM:        %s need the privileged certificate and the role %s; other services, the login rules\n",
+		strings.Join(services, " "), strings.Join(roles, " or "))
 	if len(c.UPNChangeRoles) > 0 {
 		fmt.Fprintf(out, "  UPN check:  on; tokens with the role %s may log in with a changed UPN\n", strings.Join(c.UPNChangeRoles, " or "))
 	} else {

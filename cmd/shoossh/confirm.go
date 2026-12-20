@@ -110,7 +110,7 @@ func describeConfirm(m agent.ConfirmMode) string {
 // sign log records the answer; this logs only a pop-up that couldn't open.
 func confirmer(logger *log.Logger) agent.ConfirmFunc {
 	return func(r agent.SignRequest) agent.Answer {
-		answer, err := askUser(confirmTitle, confirmText(r, knownHostNames), confirmTimeout)
+		answer, err := askUser(confirmTitle, confirmText(r, knownHostNames), confirmTimeout, askChoicesFor(r))
 		if err != nil {
 			logger.Printf("couldn't ask about %s: %v", describeRequest(r, knownHostNames), err)
 			return agent.NotShown
@@ -119,12 +119,50 @@ func confirmer(logger *log.Logger) agent.ConfirmFunc {
 	}
 }
 
+// askChoices are the answers a pop-up offers beyond Yes and No.
+type askChoices struct {
+	forHost, always bool
+}
+
+func askChoicesFor(r agent.SignRequest) askChoices {
+	return askChoices{forHost: r.CanAllowForHost, always: r.CanAlwaysForHost}
+}
+
+// Button labels for allowing on the host.
+func forHostLabel() string { return "Yes, on this host for " + hostAllowanceText() }
+
+const alwaysLabel = "Always on this host"
+
 // signLogger logs every request to sign: what it was for, and whether the
 // agent signed, which is the answer to the server's challenge.
 func signLogger(logger *log.Logger) func(agent.SignEvent) {
 	return func(ev agent.SignEvent) {
 		logger.Printf("%s: %s", describeRequest(ev.Request, knownHostNames), signOutcome(ev))
 	}
+}
+
+// hostAllowanceText says how long "allow on this host" lasts.
+func hostAllowanceText() string {
+	m := int(agent.HostAllowance.Minutes())
+	switch {
+	case m == 60:
+		return "1 hour"
+	case m%60 == 0:
+		return fmt.Sprintf("%d hours", m/60)
+	}
+	return fmt.Sprintf("%d minutes", m)
+}
+
+// pamWhat names the PAM services people know by their command, for the
+// pop-up and the sign log: "" for any other.
+func pamWhat(service string) string {
+	switch service {
+	case "sudo":
+		return "sudo"
+	case "sudo-i":
+		return "sudo -i"
+	}
+	return ""
 }
 
 // describeRequest says what a request to sign is for, in one line.
@@ -141,8 +179,12 @@ func describeRequest(r agent.SignRequest, names func(ssh.PublicKey) string) stri
 	}
 	var b strings.Builder
 	switch {
-	case r.Sudo:
-		fmt.Fprintf(&b, "sudo as %s on %s", r.User, r.SudoHost)
+	case r.PAM:
+		if what := pamWhat(r.PAMService); what != "" {
+			fmt.Fprintf(&b, "%s on %s as %s", what, r.PAMHost, r.User)
+		} else {
+			fmt.Fprintf(&b, "PAM %s on %s as %s", r.PAMService, r.PAMHost, r.User)
+		}
 	case r.Login:
 		fmt.Fprintf(&b, "login as %s on %s", r.User, host(r.Host))
 	default:
@@ -166,10 +208,18 @@ func describeRequest(r agent.SignRequest, names func(ssh.PublicKey) string) stri
 func signOutcome(ev agent.SignEvent) string {
 	switch {
 	case ev.Err == nil && ev.Asked:
+		switch ev.Answer {
+		case agent.ApprovedForHost:
+			return "signed, approved in the pop-up, and on this host for " + hostAllowanceText()
+		case agent.ApprovedAlwaysForHost:
+			return "signed, approved in the pop-up, and always on this host"
+		}
 		return "signed, approved in the pop-up"
+	case ev.Err == nil && ev.HostAllowed:
+		return "signed, as this host is allowed"
 	case ev.Err == nil:
 		return "signed"
-	case ev.Asked && ev.Answer == agent.Approved:
+	case ev.Asked && ev.Answer.Yes():
 		return "approved in the pop-up, but not signed: " + ev.Err.Error()
 	case ev.Asked && ev.Answer == agent.Denied:
 		return "refused, denied in the pop-up"
@@ -247,14 +297,39 @@ func confirmText(r agent.SignRequest, names func(ssh.PublicKey) string) message 
 		m.addf(", with your key %s.\n\n", r.Key.Describe())
 	case r.Key != nil:
 		m.addf("A program asked shoossh to sign something that isn't an SSH login, with your key %s.\n\n", r.Key.Describe())
-	case r.Sudo:
-		// The host names itself; with a forwarded agent, Via says which
-		// server really asked.
-		m.add("Run sudo as ")
+	case r.PAM:
+		// The host names itself and the service; with a forwarded agent,
+		// Via says which server really asked.
+		m.add("Let ")
 		m.name(r.User)
-		m.add(" on ")
-		m.name(r.SudoHost)
-		m.add(", without a password.\n\n")
+		what := pamWhat(r.PAMService)
+		if what != "" {
+			m.add(" run " + what + " on ")
+		} else {
+			m.add(" sign in to ")
+			m.name(r.PAMService)
+			m.add(" on ")
+		}
+		m.name(r.PAMHost)
+		if r.PAMHostKey != nil {
+			m.add(" (" + ssh.FingerprintSHA256(r.PAMHostKey) + ")")
+		}
+		m.add(" without a password")
+		if r.Privileged && what == "" {
+			m.add(", with privileged access")
+		}
+		m.add(".\n\n")
+		switch {
+		case r.PAMHostMismatch:
+			// The host signed it, but it comes through another server.
+			m.add("Careful: this request is from ")
+			server(r.PAMHostKey)
+			m.add(", but it comes through ")
+			server(r.Via)
+			m.add(". Unless you started it there yourself, through that server, someone may be passing it on: say No.\n\n")
+		case r.PAMHostKey == nil:
+			m.add("The host didn't prove which host it is: the name is its own claim.\n\n")
+		}
 	case r.Login:
 		m.add("Log in as ")
 		m.name(r.User)
@@ -271,8 +346,11 @@ func confirmText(r agent.SignRequest, names func(ssh.PublicKey) string) message 
 	switch {
 	case r.Forwarded:
 		what := "login"
-		if r.Sudo {
-			what = "sudo"
+		if r.PAM {
+			what = pamWhat(r.PAMService)
+			if what == "" {
+				what = "sign-in"
+			}
 		}
 		m.add("This request is forwarded from ")
 		server(r.Via)

@@ -35,6 +35,7 @@ const DefaultConfigPath = "/etc/shoossh/verifier.conf"
 //	privileged_group <group>                               (optional, repeatable)
 //	privileged_user <unix-user>                            (optional, repeatable)
 //	privileged_uid_below <uid>                             (default UID_MIN, or 1000)
+//	privileged_service <PAM service>                       (default sudo and sudo-i; repeatable)
 //	log       /var/log/shoossh.log                         (optional)
 //	cache     /var/cache/shoossh                           (optional)
 //
@@ -146,6 +147,10 @@ type Config struct {
 	// PrivilegedGroups replaces DefaultPrivilegedGroups if set.
 	PrivilegedGroups []string
 	PrivilegedUsers  []string
+	// PrivilegedServices replaces DefaultPrivilegedServices if set: PAM
+	// services that raise rights, so need the privileged certificate and
+	// role, whichever account asks.
+	PrivilegedServices []string
 	// UIDMin: accounts with a lower uid are system accounts, so privileged.
 	// 0 until set by privileged_uid_below or the caller, from login.defs.
 	UIDMin   int
@@ -269,6 +274,11 @@ func ParseConfig(r io.Reader) (*Config, error) {
 				return nil, fmt.Errorf("line %d: %q is not a valid Unix user name", n, f[1])
 			}
 			c.PrivilegedUsers = append(c.PrivilegedUsers, f[1])
+		case "privileged_service":
+			if !validPrincipal(f[1]) {
+				return nil, fmt.Errorf("line %d: %q is not a valid PAM service name, such as sudo", n, f[1])
+			}
+			c.PrivilegedServices = append(c.PrivilegedServices, f[1])
 		case "privileged_uid_below":
 			uid, err := strconv.Atoi(f[1])
 			if err != nil || uid < 1 {

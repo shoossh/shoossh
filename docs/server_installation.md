@@ -181,11 +181,29 @@ When someone runs `sudo`, shoossh asks the SSH agent they're using, either forwa
 - the Entra token holds `SSH.Privileged` (or one of this host's `privileged_role` values);
 - the agent signs a fresh challenge with the certificate's key, so a certificate copied or recorded earlier is no use.
 
-Each is a privileged request, so their shoossh asks with a pop-up, *Run sudo as alice on web1, without a password*, unless they've switched privileged access on in the tray.
+Each is a privileged request, so their shoossh asks with a pop-up, *Let alice run sudo on web1 without a password*, unless they've switched privileged access on in the tray.
 
 If shoossh can't approve, for any reason, `sudo` asks for the password as before, after a line saying why, when it's something they can fix. So installing it can't lock anyone out of `sudo`. Who may use `sudo`, and for what, still comes from `sudoers`. The usual 15-minute sudo timestamp still applies after either kind of approval.
 
-Decisions go to `/var/log/shoossh.log` as `SUDO ALLOW` and `SUDO DENY`. The package displaces `/etc/pam.d/sudo` and `/etc/pam.d/sudo-i` (used by `sudo -i`) with its own, which try shoossh first and then include sudo's: dpkg moves sudo's files to `sudo.shoossh-orig` and `sudo-i.shoossh-orig`, and sudo's upgrades update them there. To change sudo's PAM rules, edit those. Removing the package puts sudo's files back.
+Decisions go to `/var/log/shoossh.log` as `PAM ALLOW service=sudo …` and `PAM DENY service=sudo …`. The package displaces `/etc/pam.d/sudo` and `/etc/pam.d/sudo-i` (used by `sudo -i`) with its own, which try shoossh first and then include sudo's: dpkg moves sudo's files to `sudo.shoossh-orig` and `sudo-i.shoossh-orig`, and sudo's upgrades update them there. To change sudo's PAM rules, edit those. Removing the package puts sudo's files back.
+
+### Other PAM services
+
+The same check works for other PAM services that run as root and authenticate the person running them, as themselves. Add this line before the service's other `auth` lines in its `/etc/pam.d` file:
+
+```
+auth sufficient pam_exec.so quiet seteuid stdout /usr/bin/shoossh pam-auth
+```
+
+shoossh only ever answers for the person asking: the program PAM runs for must have been started by the account being authenticated. A service authenticating someone else's account, as `su` does with the target's password, gets no answer and asks for the password. Services that raise rights should be listed in `verifier.conf`, so they need the privileged certificate and role, like sudo:
+
+```
+privileged_service sudo
+privileged_service sudo-i
+privileged_service polkit-1
+```
+
+Listing any replaces the default, `sudo` and `sudo-i`, so keep those. Other services follow the same rules as an SSH login to the account. The pop-up names the service: *Let alice sign in to polkit-1 on web1 without a password*.
 
 ## Checking and troubleshooting
 
@@ -203,7 +221,7 @@ Every login decision is written to `/var/log/shoossh.log`:
 | `DENY` naming a role | the person lacks a role the server requires; assign it in Entra, and it applies within the hour |
 | nothing in `shoossh.log` | `sshd` isn't asking shoossh: check `/etc/ssh/sshd_config.d/shoossh.conf`, and `sudo sshd -T \| grep authorizedkeyscommand` |
 | a key in `authorized_keys` still works | that's expected unless step 5 is done |
-| `sudo` still asks for a password, with `SUDO DENY` in the log | the reason is given: usually the role is missing, or the pop-up was refused |
+| `sudo` still asks for a password, with `PAM DENY` in the log | the reason is given: usually the role is missing, or the pop-up was refused |
 | `sudo` still asks for a password, with nothing in the log | no agent reached `sudo`: connect with `ssh -A`, and check `SSH_AUTH_SOCK` is set in that shell |
 
 ## Removing it

@@ -38,6 +38,8 @@ const (
 	wsExTopmost       = 0x00000008
 	wsExDlgModalFrame = 0x00000001
 	idNo              = 7
+	idForHost         = 100
+	idAlways          = 101
 	idiWarning        = 32515
 	diNormal          = 0x0003
 	bkTransparent     = 1
@@ -47,6 +49,7 @@ const (
 	askIcon                = 32
 	askText                = 400 // the text's width
 	askButtonW, askButtonH = 96, 28
+	askChoiceW             = 200 // a button allowing on the host
 )
 
 type paintStruct struct {
@@ -74,6 +77,7 @@ type askWindow struct {
 	words      []placedText
 	textX      int32 // where the text starts
 	answer     agent.Answer
+	choices    askChoices
 }
 
 var (
@@ -86,13 +90,13 @@ var (
 
 // askDialog asks in shoossh's own window. It returns an error only if the
 // window couldn't open, so the caller can fall back to a message box.
-func askDialog(title string, m message, timeout time.Duration) (agent.Answer, error) {
+func askDialog(title string, m message, timeout time.Duration, choices askChoices) (agent.Answer, error) {
 	result := make(chan agent.Answer, 1)
 	opened := make(chan error, 1)
 	go func() {
 		runtime.LockOSThread()
 		defer runtime.UnlockOSThread()
-		answer, err := runAskDialog(title, m, timeout, opened)
+		answer, err := runAskDialog(title, m, timeout, choices, opened)
 		if err == nil {
 			result <- answer
 		}
@@ -103,7 +107,7 @@ func askDialog(title string, m message, timeout time.Duration) (agent.Answer, er
 	return <-result, nil
 }
 
-func runAskDialog(title string, m message, timeout time.Duration, opened chan<- error) (agent.Answer, error) {
+func runAskDialog(title string, m message, timeout time.Duration, choices askChoices, opened chan<- error) (agent.Answer, error) {
 	if procSetThreadDpiAwarenessContext.Find() == nil {
 		procSetThreadDpiAwarenessContext.Call(dpiAwarenessSystemAware)
 	}
@@ -113,7 +117,7 @@ func runAskDialog(title string, m message, timeout time.Duration, opened chan<- 
 		opened <- askClassErr
 		return agent.NotShown, askClassErr
 	}
-	w := &askWindow{dpi: 96, answer: agent.Denied}
+	w := &askWindow{dpi: 96, answer: agent.Denied, choices: choices}
 	if procGetDpiForSystem.Find() == nil {
 		if v, _, _ := procGetDpiForSystem.Call(); v != 0 {
 			w.dpi = int32(v)
@@ -149,6 +153,19 @@ func runAskDialog(title string, m message, timeout time.Duration, opened chan<- 
 	y := margin + max(textH, icon) + sc(18)
 	bw, bh, gap := sc(askButtonW), sc(askButtonH), sc(8)
 	right := w.textX + sc(askText)
+	// The choices allowing on the host: a row of their own, above Yes and
+	// No, as their labels are long.
+	if choices.forHost || choices.always {
+		cw, x := sc(askChoiceW), right
+		if choices.always {
+			newButton(hwnd, "&"+alwaysLabel, x-cw, y, cw, bh, idAlways, w.font)
+			x -= cw + gap
+		}
+		if choices.forHost {
+			newButton(hwnd, "&"+forHostLabel(), x-cw, y, cw, bh, idForHost, w.font)
+		}
+		y += bh + gap
+	}
 	newButton(hwnd, "&Yes", right-2*bw-gap, y, bw, bh, idYes, w.font)
 	no := newButton(hwnd, "&No", right-bw, y, bw, bh, idNo, w.font)
 	r := windows.Rect{Right: right + margin, Bottom: y + bh + margin}
@@ -268,6 +285,18 @@ func askProc(hwnd windows.HWND, msg uint32, wparam, lparam uintptr) uintptr {
 		switch wparam & 0xffff {
 		case idYes:
 			w.answer = agent.Approved
+			procDestroyWindow.Call(uintptr(hwnd))
+			return 0
+		case idForHost:
+			if w.choices.forHost {
+				w.answer = agent.ApprovedForHost
+			}
+			procDestroyWindow.Call(uintptr(hwnd))
+			return 0
+		case idAlways:
+			if w.choices.always {
+				w.answer = agent.ApprovedAlwaysForHost
+			}
 			procDestroyWindow.Call(uintptr(hwnd))
 			return 0
 		case idNo, idCancel: // No, Escape, or the close box

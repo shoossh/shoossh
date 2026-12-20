@@ -56,6 +56,9 @@ Description: sudo without a password, using a shoossh pass
  shoossh first, marked "sufficient", and then include sudo's own: when
  shoossh can't approve, sudo asks for the password as before. Who may use
  sudo still comes from sudoers.
+ .
+ Other PAM services that run as root can use the same check, with
+ 'shoossh pam-auth'; it only ever answers for the person asking.
 
 Package: shoossh-sshd-test
 Architecture: all

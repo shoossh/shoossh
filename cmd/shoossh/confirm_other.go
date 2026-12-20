@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"strings"
 	"time"
 
 	"github.com/shoossh/shoossh/internal/agent"
@@ -31,14 +32,14 @@ var zenityPaths = []string{"/usr/bin/zenity", "/usr/local/bin/zenity"}
 // askUser asks with a pop-up: zenity, with names in bold, if it's
 // installed and SSH_ASKPASS doesn't name a program; otherwise ssh-askpass,
 // in plain text. It returns an error only when it couldn't ask.
-func askUser(title string, m message, timeout time.Duration) (agent.Answer, error) {
+func askUser(title string, m message, timeout time.Duration, choices askChoices) (agent.Answer, error) {
 	if os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
 		return agent.NotShown, errors.New("no desktop to show a pop-up on (DISPLAY isn't set)")
 	}
 	if os.Getenv("SSH_ASKPASS") == "" {
 		for _, p := range zenityPaths {
 			if fileExists(p) {
-				if answer, err := askZenity(p, title, m, timeout); err == nil {
+				if answer, err := askZenity(p, title, m, timeout, choices); err == nil {
 					return answer, nil
 				}
 				break // it couldn't show the question: try ssh-askpass
@@ -49,17 +50,25 @@ func askUser(title string, m message, timeout time.Duration) (agent.Answer, erro
 }
 
 // zenityArgs asks a Yes/No question, No by default so a stray Enter
-// refuses.
-func zenityArgs(title string, m message, timeout time.Duration) []string {
-	return []string{"--question", "--title=" + title, "--text=" + m.pango(),
+// refuses, with a button for each of the choices.
+func zenityArgs(title string, m message, timeout time.Duration, choices askChoices) []string {
+	args := []string{"--question", "--title=" + title, "--text=" + m.pango(),
 		"--default-cancel", "--width=480", fmt.Sprintf("--timeout=%d", int(timeout.Seconds()))}
+	if choices.forHost {
+		args = append(args, "--extra-button="+forHostLabel())
+	}
+	if choices.always {
+		args = append(args, "--extra-button="+alwaysLabel)
+	}
+	return args
 }
 
 // askZenity returns an error only when zenity couldn't ask.
-func askZenity(prog, title string, m message, timeout time.Duration) (agent.Answer, error) {
+func askZenity(prog, title string, m message, timeout time.Duration, choices askChoices) (agent.Answer, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout+5*time.Second)
 	defer cancel()
-	err := exec.CommandContext(ctx, prog, zenityArgs(title, m, timeout)...).Run()
+	// An extra button prints its label and exits 1, as No does.
+	out, err := exec.CommandContext(ctx, prog, zenityArgs(title, m, timeout, choices)...).Output()
 	var exit *exec.ExitError
 	switch {
 	case err == nil:
@@ -67,11 +76,27 @@ func askZenity(prog, title string, m message, timeout time.Duration) (agent.Answ
 	case ctx.Err() != nil:
 		return agent.NoAnswer, nil
 	case errors.As(err, &exit) && exit.ExitCode() == 1:
-		return agent.Denied, nil // No, Escape, or the window closed
+		return zenityChoice(string(out), choices), nil // a choice, or No, Escape, or the window closed
 	case errors.As(err, &exit) && exit.ExitCode() == 5:
 		return agent.NoAnswer, nil // zenity's own time limit
 	}
 	return agent.NotShown, err
+}
+
+// zenityChoice reads which extra button was pressed from zenity's output;
+// anything else is No.
+func zenityChoice(out string, choices askChoices) agent.Answer {
+	switch strings.TrimSpace(out) {
+	case forHostLabel():
+		if choices.forHost {
+			return agent.ApprovedForHost
+		}
+	case alwaysLabel:
+		if choices.always {
+			return agent.ApprovedAlwaysForHost
+		}
+	}
+	return agent.Denied
 }
 
 // askAskpass asks through ssh-askpass, as ssh-add -c does: with

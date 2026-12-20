@@ -8,5 +8,5 @@
 # "sufficient": if shoossh approves the request, sudo needs no password; if
 # it doesn't, for any reason, PAM goes on to sudo's own rules, so this can't
 # lock anyone out of sudo. Who may use sudo still comes from sudoers.
-auth sufficient pam_exec.so quiet seteuid stdout /usr/bin/shoossh pam-sudo
+auth sufficient pam_exec.so quiet seteuid stdout /usr/bin/shoossh pam-auth
 @include sudo.shoossh-orig

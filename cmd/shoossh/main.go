@@ -77,7 +77,7 @@ func newRootCmd() *cli.Command {
 			g.dir = moveLegacyDir(g.dir, cmd.ErrOrStderr())
 		}
 	}
-	root.AddCommand(newLoginCmd(g), newTokenCmd(g), newSSHCertCmd(g), newAgentCmd(g), newStatusCmd(g), newPrivilegedCmd(g), newLogoutCmd(g), newTrayCmd(g), newVerifyCmd(), newPAMSudoCmd())
+	root.AddCommand(newLoginCmd(g), newTokenCmd(g), newSSHCertCmd(g), newAgentCmd(g), newStatusCmd(g), newPrivilegedCmd(g), newHostsCmd(g), newLogoutCmd(g), newTrayCmd(g), newVerifyCmd(), newPAMAuthCmd())
 	return root
 }
 

@@ -52,9 +52,21 @@ func TestConfirmText(t *testing.T) {
 	if !strings.Contains(putty, "a server the SSH client didn't name") || !strings.Contains(putty, "didn't say whether") {
 		t.Errorf("unbound:\n%s", putty)
 	}
-	sudo := confirmText(agent.SignRequest{Sudo: true, User: "alice", SudoHost: "web1", Bound: true, Forwarded: true, Via: jump}, names).plain()
-	if !strings.HasPrefix(sudo, "Run sudo as alice on web1, without a password.") || !strings.Contains(sudo, "started this sudo yourself") {
+	sudo := confirmText(agent.SignRequest{PAM: true, PAMService: "sudo", User: "alice", PAMHost: "web1", Bound: true, Forwarded: true, Via: jump}, names).plain()
+	if !strings.HasPrefix(sudo, "Let alice run sudo on web1 without a password.") || !strings.Contains(sudo, "started this sudo yourself") {
 		t.Errorf("sudo:\n%s", sudo)
+	}
+	sudoI := confirmText(agent.SignRequest{PAM: true, PAMService: "sudo-i", User: "alice", PAMHost: "web1", Bound: true, Privileged: true}, names).plain()
+	if !strings.HasPrefix(sudoI, "Let alice run sudo -i on web1 without a password.\n") {
+		t.Errorf("sudo -i:\n%s", sudoI)
+	}
+	lock := confirmText(agent.SignRequest{PAM: true, PAMService: "vlock", User: "alice", PAMHost: "web1", Bound: true, Forwarded: true, Via: jump}, names).plain()
+	if !strings.HasPrefix(lock, "Let alice sign in to vlock on web1 without a password.\n") || !strings.Contains(lock, "started this sign-in yourself") {
+		t.Errorf("other PAM service:\n%s", lock)
+	}
+	polkit := confirmText(agent.SignRequest{PAM: true, PAMService: "polkit-1", User: "alice", PAMHost: "web1", Bound: true, Privileged: true}, names).plain()
+	if !strings.HasPrefix(polkit, "Let alice sign in to polkit-1 on web1 without a password, with privileged access.\n") {
+		t.Errorf("privileged PAM service:\n%s", polkit)
 	}
 	priv := confirmText(agent.SignRequest{Login: true, Privileged: true, User: "root", Bound: true, Host: web}, names).plain()
 	if !strings.Contains(priv, "Log in as root on web1") || !strings.Contains(priv, "with privileged access") {
@@ -134,7 +146,7 @@ func TestConfirmTextBold(t *testing.T) {
 	if got, want := strings.Join(bold(m), "|"), "root|web1, 192.0.2.10|"+ssh.FingerprintSHA256(jump); got != want {
 		t.Errorf("bold: %q, want %q", got, want)
 	}
-	if got := strings.Join(bold(confirmText(agent.SignRequest{Sudo: true, User: "alice", SudoHost: "db1", Bound: true}, names)), "|"); got != "alice|db1" {
+	if got := strings.Join(bold(confirmText(agent.SignRequest{PAM: true, PAMService: "sudo", User: "alice", PAMHost: "db1", Bound: true}, names)), "|"); got != "alice|db1" {
 		t.Errorf("sudo bold: %q", got)
 	}
 	if got := bold(confirmText(agent.SignRequest{Bound: true}, names)); len(got) != 0 {
@@ -142,10 +154,10 @@ func TestConfirmTextBold(t *testing.T) {
 	}
 }
 
-// A host names itself in a sudo challenge, so its name is escaped: it
+// A host names itself in a PAM challenge, so its name is escaped: it
 // can't add markup of its own to the pop-up.
 func TestConfirmTextMarkup(t *testing.T) {
-	m := confirmText(agent.SignRequest{Sudo: true, User: "alice", SudoHost: `db1</b> & <i>"trusted"</i>`, Bound: true}, nil)
+	m := confirmText(agent.SignRequest{PAM: true, PAMService: "sudo", User: "alice", PAMHost: `db1</b> & <i>"trusted"</i>`, Bound: true}, nil)
 	p := m.pango()
 	if !strings.Contains(p, "<b>alice</b>") || !strings.Contains(p, "<b>db1&lt;/b&gt; &amp; &lt;i&gt;&#34;trusted&#34;&lt;/i&gt;</b>") {
 		t.Errorf("markup: %s", p)
@@ -153,7 +165,7 @@ func TestConfirmTextMarkup(t *testing.T) {
 	if strings.Count(p, "<b>") != 2 || strings.Count(p, "</b>") != 2 || strings.Contains(p, "<i>") {
 		t.Errorf("the host's name added markup: %s", p)
 	}
-	if !strings.Contains(m.plain(), `on db1</b> & <i>"trusted"</i>, without`) {
+	if !strings.Contains(m.plain(), `on db1</b> & <i>"trusted"</i> without`) {
 		t.Errorf("plain: %s", m.plain())
 	}
 }
@@ -183,13 +195,40 @@ func TestSignLogLines(t *testing.T) {
 			"login as root on web1 (" + fp(web) + "): refused, the pop-up couldn't be shown"},
 		{agent.SignEvent{Request: agent.SignRequest{User: "root", Login: true, Bound: true, Host: web}, Asked: true, Answer: agent.Approved, Err: errors.New("agent: no current shoossh certificate")},
 			"login as root on web1 (" + fp(web) + "): approved in the pop-up, but not signed: agent: no current shoossh certificate"},
-		{agent.SignEvent{Request: agent.SignRequest{Sudo: true, User: "alice", SudoHost: "db1", Bound: true, Privileged: true}, Refused: "privileged requests are set to deny", Err: agent.ErrDenied},
-			"sudo as alice on db1, privileged: refused: privileged requests are set to deny"},
+		{agent.SignEvent{Request: agent.SignRequest{PAM: true, PAMService: "sudo", User: "alice", PAMHost: "db1", Bound: true, Privileged: true}, Refused: "privileged requests are set to deny", Err: agent.ErrDenied},
+			"sudo on db1 as alice, privileged: refused: privileged requests are set to deny"},
+		{agent.SignEvent{Request: agent.SignRequest{PAM: true, PAMService: "vlock", User: "alice", PAMHost: "db1", Bound: true}},
+			"PAM vlock on db1 as alice: signed"},
 		{agent.SignEvent{Request: agent.SignRequest{Bound: true}, Err: errors.New("agent: no current shoossh certificate")},
 			"a signature that isn't a login: not signed: agent: no current shoossh certificate"},
 	} {
 		if got := describeRequest(c.ev.Request, names) + ": " + signOutcome(c.ev); got != c.want {
 			t.Errorf("got  %s\nwant %s", got, c.want)
 		}
+	}
+}
+
+func TestConfirmTextPAMHost(t *testing.T) {
+	web, jump := testHostKey(t), testHostKey(t)
+	names := func(k ssh.PublicKey) string {
+		if string(k.Marshal()) == string(web.Marshal()) {
+			return "web1"
+		}
+		return ""
+	}
+	fp := ssh.FingerprintSHA256
+	ok := confirmText(agent.SignRequest{PAM: true, PAMService: "sudo", User: "alice", PAMHost: "web1", PAMHostKey: web, PAMHostVerified: true,
+		Bound: true, Forwarded: true, Via: web}, names).plain()
+	if !strings.HasPrefix(ok, "Let alice run sudo on web1 ("+fp(web)+") without a password.\n") || strings.Contains(ok, "Careful") {
+		t.Errorf("verified:\n%s", ok)
+	}
+	relay := confirmText(agent.SignRequest{PAM: true, PAMService: "sudo", User: "alice", PAMHost: "web1", PAMHostKey: web, PAMHostMismatch: true,
+		Bound: true, Forwarded: true, Via: jump}, names).plain()
+	if !strings.Contains(relay, "Careful: this request is from web1 ("+fp(web)+"), but it comes through the server with host key "+fp(jump)) {
+		t.Errorf("relayed:\n%s", relay)
+	}
+	unsigned := confirmText(agent.SignRequest{PAM: true, PAMService: "sudo", User: "alice", PAMHost: "web1", Bound: true}, names).plain()
+	if !strings.Contains(unsigned, "didn't prove which host") {
+		t.Errorf("unsigned:\n%s", unsigned)
 	}
 }

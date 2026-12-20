@@ -47,7 +47,8 @@ func ParseConfirmMode(s string) (ConfirmMode, error) {
 
 // PrivilegedMode says what to do with privileged requests: signing with
 // the privileged certificate, which a host accepts only when it requires
-// privilege, or answering a host's sudo challenge.
+// privilege, or answering a host's PAM challenge for a privileged service,
+// such as sudo.
 type PrivilegedMode string
 
 const (
@@ -92,12 +93,23 @@ type SignRequest struct {
 	// Login is false when the data isn't an SSH login request, such as a
 	// request to sign a file.
 	Login bool
-	// Sudo: the data is a host's sudo challenge, for User on SudoHost, as
-	// the host names itself.
-	Sudo     bool
-	SudoHost string
-	// Privileged: a host requires privilege for this, as it accepted only
-	// the privileged certificate, or it's a sudo challenge. On: privileged
+	// PAM: the data is a host's PAM challenge, for User on PAMHost through
+	// the PAM service PAMService (such as sudo), as the host names them.
+	PAM        bool
+	PAMHost    string
+	PAMService string
+	// PAMHostKey is the host key that signed the PAM challenge, if any.
+	// PAMHostVerified: the request comes straight from that host, so it
+	// can be remembered. PAMHostMismatch: it is forwarded through another
+	// server than the host it names: a relay, or a second hop.
+	PAMHostKey                       ssh.PublicKey
+	PAMHostVerified, PAMHostMismatch bool
+	// CanAllowForHost and CanAlwaysForHost say which answers that allow
+	// on the host the pop-up may offer: for a while, or always.
+	CanAllowForHost, CanAlwaysForHost bool
+	// Privileged: a host requires privilege for this: for a login it
+	// accepted only the privileged certificate, and a PAM challenge says
+	// so, for a service that raises rights, such as sudo. On: privileged
 	// access was switched on.
 	Privileged, On bool
 	// Forwarded: the client said it is forwarding this request from a
@@ -110,6 +122,8 @@ type SignRequest struct {
 	// Key is set when the request is for a key added with ssh-add, rather
 	// than the shoossh certificate.
 	Key *AddedKeyInfo
+	// pamPrivileged: the PAM challenge says the host needs privilege.
+	pamPrivileged bool
 	// loginKey is the key or certificate a login request is signed for.
 	loginKey []byte
 }
@@ -127,7 +141,18 @@ const (
 	Denied
 	// NoAnswer: the user didn't answer in time.
 	NoAnswer
+	// ApprovedForHost: the user said yes, and to allow such requests from
+	// this host for HostAllowance.
+	ApprovedForHost
+	// ApprovedAlwaysForHost: the user said yes, and to always allow such
+	// requests from this host.
+	ApprovedAlwaysForHost
 )
+
+// Yes reports whether the answer lets the agent sign.
+func (ans Answer) Yes() bool {
+	return ans == Approved || ans == ApprovedForHost || ans == ApprovedAlwaysForHost
+}
 
 // ConfirmFunc asks the user whether to sign. It returns NotShown if it
 // can't ask, and should give up after a while, returning NoAnswer.
@@ -221,6 +246,8 @@ type SignEvent struct {
 	Answer Answer
 	// Refused says why the agent refused without asking, or "".
 	Refused string
+	// HostAllowed: signed without asking, as the host was allowed.
+	HostAllowed bool
 	// Err is nil when the agent signed.
 	Err error
 }
@@ -270,7 +297,16 @@ func (c *conn) sign(key ssh.PublicKey, data []byte, flags sshagent.SignatureFlag
 		}
 		ev.Asked = true
 		ev.Answer = c.Agent.approve(ask, *r)
-		return ev.Answer == Approved
+		c.Agent.rememberHost(*r, ev.Answer, r.PAMHost)
+		return ev.Answer.Yes()
+	}
+	// hostAllowed: no need to ask, as the person allowed this host.
+	hostAllowed := func() bool {
+		if c.Agent.hostAllowed(*r) {
+			ev.HostAllowed = true
+			return true
+		}
+		return false
 	}
 	added, err := c.Agent.signable(key)
 	if err != nil {
@@ -283,7 +319,14 @@ func (c *conn) sign(key ssh.PublicKey, data []byte, flags sshagent.SignatureFlag
 		}
 		return signAdded(added, data, flags)
 	}
-	r.Privileged = r.Sudo || isCert(privCert, key.Marshal()) || isCert(privCert, r.loginKey)
+	// A PAM challenge says itself whether it's privileged, whichever key
+	// it names: both certificates share the key.
+	r.Privileged = r.pamPrivileged || isCert(privCert, key.Marshal()) || isCert(privCert, r.loginKey)
+	// Allowing on the host is offered only for a host known for sure, and
+	// never past a setting to ask every time; always, only where rights
+	// aren't raised.
+	r.CanAllowForHost = r.PAM && r.PAMHostVerified && !(r.Privileged && privMode == PrivilegedAsk)
+	r.CanAlwaysForHost = r.CanAllowForHost && !r.Privileged
 	if r.Privileged {
 		r.On = privOn != nil && privOn()
 		switch {
@@ -292,6 +335,7 @@ func (c *conn) sign(key ssh.PublicKey, data []byte, flags sshagent.SignatureFlag
 			return nil, ErrDenied
 		case privMode == PrivilegedAskWhenOff && r.On:
 			// switched on: no need to ask
+		case hostAllowed():
 		case c.Certificate() == nil:
 			// nothing to sign with: don't ask for nothing
 		case !approved():
@@ -300,7 +344,7 @@ func (c *conn) sign(key ssh.PublicKey, data []byte, flags sshagent.SignatureFlag
 		return c.Agent.signShoossh(key, data, flags)
 	}
 	// With nothing to sign with, don't ask for nothing.
-	if mode != "" && mode != ConfirmNone && needsConfirm(mode, *r) && c.Certificate() != nil && !approved() {
+	if mode != "" && mode != ConfirmNone && needsConfirm(mode, *r) && c.Certificate() != nil && !hostAllowed() && !approved() {
 		return nil, ErrDenied
 	}
 	return c.Agent.signShoossh(key, data, flags)
@@ -323,8 +367,9 @@ func isCert(cert *ssh.Certificate, blob []byte) bool {
 func (c *conn) request(data []byte) SignRequest {
 	var r SignRequest
 	r.User, r.loginKey, r.Login = loginUser(data)
-	if c, ok := sshcert.ParseSudoChallenge(data); ok {
-		r.Sudo, r.User, r.SudoHost = true, c.User, c.Host
+	ch, isPAM := sshcert.ParsePAMChallenge(data)
+	if isPAM {
+		r.PAM, r.User, r.PAMHost, r.PAMService, r.pamPrivileged = true, ch.User, ch.Host, ch.Service, ch.Privileged
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -339,6 +384,9 @@ func (c *conn) request(data []byte) SignRequest {
 	}
 	if n := len(c.binds); n > 0 && !c.binds[n-1].forwarding {
 		r.Host = c.binds[n-1].hostKey // the server being logged in to
+	}
+	if isPAM {
+		c.Agent.checkPAMHost(&r, ch.HostKeys)
 	}
 	return r
 }
