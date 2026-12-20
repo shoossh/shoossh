@@ -1,58 +1,26 @@
-shoossh (0.2.22) unstable; urgency=medium
+shoossh (0.2.25) unstable; urgency=medium
 
-  * shoossh-verifier installs without asking anything, and configures
-    nothing until 'dpkg-reconfigure shoossh-verifier' is run: sshd is
-    unchanged. Hosts already configured keep their settings.
-  * The application (client) ID is asked after the tenant, and is
-    required when asked; the audiences default to api://<app-id> and the
-    ID itself.
-  * The UPN-change role defaults to SSH.UPNChange, and the role needed
-    for privileged accounts to SSH.Privileged.
+  * shoossh-sudo: 'shoossh pam-auth' (was pam-sudo) answers PAM for any
+    service that runs as root and authenticates the person running it,
+    and only for them: services authenticating another account, as su
+    does, get no answer. Services in the new privileged_service setting
+    (default sudo and sudo-i) need the privileged certificate and role;
+    others follow the login rules. Log lines are PAM ALLOW and PAM DENY.
+  * The agent's challenge is now pam-auth-v1@shoossh.org: it names the
+    PAM service, says in the signed data whether it is privileged, and is
+    signed by the host's SSH host key. The old sudo challenge is gone:
+    hosts and clients must both be on this version.
+  * The pop-up names the service and the host's key fingerprint, and warns
+    when a forwarded request names another host than the one it comes
+    through. For a host it is sure of, it offers "Yes, on this host for
+    1 hour" and, for requests that raise no rights, "Always on this host",
+    listed and forgotten with 'shoossh hosts'.
+  * shoossh-verifier: without an application (client) ID the host stays
+    unconfigured, as without a tenant.
+  * Tray: "Sign in…" becomes "Cancel sign-in" while signing in; "Sign in
+    with another account…" always opens Entra's account chooser, as does
+    the sign-in after one that failed; silent sign-ins name the account
+    last used, so Entra needn't ask when the browser holds several.
 
- -- David Cureton <david.cureton@dcureton.com>  Sun, 20 Dec 2026 13:35:37 +1100
-
-shoossh (0.2.21) unstable; urgency=medium
-
-  * Verifier: installs /etc/shoossh/authorized_identities.d/identities.conf,
-    whose comments explain the grant format and the folder's rules. It
-    holds no grants as shipped.
-  * Verifier: verifier.conf doesn't accept allow lines: one there is an
-    unknown directive, and the configuration fails to load. Upgrading
-    removes any left there; grants go in
-    /etc/shoossh/authorized_identities.d/*.conf.
-
- -- David Cureton <david.cureton@dcureton.com>  Sun, 20 Dec 2026 09:08:36 +1100
-
-shoossh (0.2.20) unstable; urgency=medium
-
-  * Verifier: grants live in /etc/shoossh/authorized_identities.d/*.conf,
-    so packages can drop identities in without touching verifier.conf.
-    Every grant source is read on every login.
-  * Verifier: allow lines in verifier.conf are ignored, with a warning.
-    On upgrade they are kept under an IGNORED comment: move them into
-    /etc/shoossh/authorized_identities.d/local.conf. The debconf question
-    for a grant is gone.
-  * Verifier: gecos_uid_range limits GECOS grants to a uid range. The
-    default is UID_MIN-UID_MAX from /etc/login.defs, else 1000-59999.
-  * Docs: login and sudo flow charts, showing where each check applies.
-
- -- David Cureton <david.cureton@dcureton.com>  Sun, 20 Dec 2026 08:41:28 +1100
-
-shoossh (0.2.19) unstable; urgency=medium
-
-  * shoossh-sudo: displaces /etc/pam.d/sudo and sudo-i with config-package-dev.
-    The shoossh line now lives in its own file that @includes sudo's
-    original, so sudo -i is covered and sudo's files stay untouched. The
-    line older versions added to sudo's file is removed on upgrade.
-  * Releases and build.sh build the Debian packages with dpkg-buildpackage.
-
- -- David Cureton <david.cureton@dcureton.com>  Sat, 19 Dec 2026 19:25:36 +1100
-
-shoossh (0.2.18) unstable; urgency=medium
-
-  * Tray: no more crash when the TPM reports a public key size of 0.
-  * Tray: while a sign-in waits in the browser, the status says "Finish
-    signing in in your browser", in bold on Windows.
-
- -- David Cureton <david.cureton@dcureton.com>  Sat, 19 Dec 2026 13:59:26 +1100
+ -- David Cureton <david.cureton@dcureton.com>  Sun, 20 Dec 2026 19:05:51 +1100
 
