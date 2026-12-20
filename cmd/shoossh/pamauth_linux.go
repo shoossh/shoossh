@@ -36,7 +36,7 @@ func newPAMAuthCmd() *cli.Command {
 		Use:   "pam-auth",
 		Short: "Let a PAM service, such as sudo, accept a shoossh pass instead of a password (run by pam_exec)",
 		Long: `Check, for a PAM service, the shoossh pass of the person authenticating.
-The shoossh-sudo package adds this to /etc/pam.d/sudo and /etc/pam.d/sudo-i:
+The shoossh-pam package adds this to /etc/pam.d/sudo and /etc/pam.d/sudo-i:
 
     auth sufficient pam_exec.so quiet seteuid stdout /usr/bin/shoossh pam-auth
 

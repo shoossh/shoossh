@@ -11,7 +11,6 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
-	"github.com/shoossh/shoossh/internal/agent"
 	"os/exec"
 
 	"github.com/shoossh/shoossh/internal/tray"
@@ -40,7 +39,7 @@ func pointSSHAtAgent(logger *log.Logger, address string) {
 	switch {
 	case err == nil && strings.EqualFold(current, address):
 		return
-	case err == nil && current != "" && !strings.EqualFold(current, agent.LegacyAddress):
+	case err == nil && current != "":
 		logger.Printf("SSH_AUTH_SOCK is %s, so ssh won't use shoossh; set it to %s to use it", current, address)
 		return
 	}

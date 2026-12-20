@@ -17,8 +17,7 @@ const (
 
 func setup(t *testing.T, policy string) string {
 	t.Helper()
-	for _, n := range []string{"SHOOSSH_TENANT", "SHOOSSH_CLIENT_ID", "SHOOSSH_API_SCOPE", "SHOOSSH_CONFIRM_LOGINS",
-		"SHOOSH_TENANT", "SHOOSH_CLIENT_ID", "SHOOSH_API_SCOPE", "SHOOSH_CONFIRM_LOGINS"} {
+	for _, n := range []string{"SHOOSSH_TENANT", "SHOOSSH_CLIENT_ID", "SHOOSSH_API_SCOPE", "SHOOSSH_CONFIRM_LOGINS"} {
 		t.Setenv(n, "")
 	}
 	dir := t.TempDir()

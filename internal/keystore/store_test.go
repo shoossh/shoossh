@@ -138,12 +138,12 @@ func TestOpenWithoutKey(t *testing.T) {
 	}
 }
 
-// A TPM key keeps working after its folder moves (as when shoosh became
-// shoossh), and switching away deletes it by its recorded name.
+// A TPM key keeps working after its folder moves, and switching away
+// deletes it by its recorded name.
 func TestTPMKeySurvivesFolderMove(t *testing.T) {
 	fake := useFakeTPM(t, true)
 	parent := t.TempDir()
-	oldDir, newDir := filepath.Join(parent, "shoosh"), filepath.Join(parent, "shoossh")
+	oldDir, newDir := filepath.Join(parent, "before"), filepath.Join(parent, "shoossh")
 	k, _, _, err := OpenOrCreate(oldDir, StoreAuto)
 	if err != nil {
 		t.Fatal(err)

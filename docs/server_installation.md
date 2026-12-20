@@ -168,10 +168,10 @@ Answer **No** to *Keep accepting keys in users' authorized_keys files?*. This tu
 
 ## 6. sudo without a password (optional)
 
-The `shoossh-sudo` package lets sudo accept a shoossh pass instead of the account's password:
+The `shoossh-pam` package lets sudo accept a shoossh pass instead of the account's password:
 
 ```
-sudo apt install ./shoossh-sudo_<version>_all.deb
+sudo apt install ./shoossh-pam_<version>_all.deb
 ```
 
 When someone runs `sudo`, shoossh asks the SSH agent they're using, either forwarded with `ssh -A` or local, for its shoossh certificate. It approves only if all of these hold:
@@ -227,7 +227,7 @@ Every login decision is written to `/var/log/shoossh.log`:
 ## Removing it
 
 ```
-sudo apt remove shoossh-sudo                   # sudo asks for passwords only again
+sudo apt remove shoossh-pam                   # sudo asks for passwords only again
 sudo apt remove shoossh-verifier shoossh       # stops sshd asking shoossh; keeps the configuration
 sudo apt purge shoossh-verifier                # also removes the configuration, cache and log
 ```

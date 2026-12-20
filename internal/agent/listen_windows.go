@@ -12,9 +12,8 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// LegacyAddress is the pipe name before it was made per user; the tray
-// moves SSH_AUTH_SOCK off it.
-const LegacyAddress = `\\.\pipe\shoossh-agent`
+// pipeBase starts the agent's pipe name; the user's SID follows it.
+const pipeBase = `\\.\pipe\shoossh-agent`
 
 // DefaultAddress is the agent's named pipe, named for the user's SID:
 // pipe names are machine-wide, so on a shared computer each user needs
@@ -24,9 +23,9 @@ const LegacyAddress = `\\.\pipe\shoossh-agent`
 func DefaultAddress(string) string {
 	sid, err := currentSID()
 	if err != nil {
-		return LegacyAddress
+		return pipeBase
 	}
-	return LegacyAddress + "-" + sid
+	return pipeBase + "-" + sid
 }
 
 func currentSID() (string, error) {

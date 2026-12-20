@@ -22,7 +22,7 @@ Both are one command-line program, `shoossh`.
 | Sign-in and PoP tokens | `shoossh login`, `shoossh token` | Works against Entra. SHR binds access tokens to the key; Entra ignores DPoP |
 | SSH certificate | `shoossh ssh-cert` | Works with stock OpenSSH |
 | Host verifier | `shoossh verify` | Works with stock `sshd`. Grants are explicit: an Entra user, by tenant ID and object ID, per Unix account, in the host's `authorized_identities.d` or the user's `~/.shoossh/authorized_identities`. Root is allowed like any other account (unit-tested; the end-to-end test logged in as an ordinary user). The sudo helper for private home folders is untested with sudo |
-| sudo (and other PAM services) with a shoossh pass | `shoossh pam-auth` | Packaged as `shoossh-sudo`, through `pam_exec`. sudo is a privileged request: needs the privileged role, and the person's OK |
+| sudo (and other PAM services) with a shoossh pass | `shoossh pam-auth` | Packaged as `shoossh-pam`, through `pam_exec`. sudo is a privileged request: needs the privileged role, and the person's OK |
 | Renewing SSH agent | `shoossh agent` | Works on Linux and Windows, including PuTTY through Pageant's pipe |
 | Tray app | `shoossh tray` | Works on Windows and Linux (StatusNotifierItem); not built for macOS |
 | TPM key | `shoossh login --key-store` | Works on Windows. Falls back to a software key elsewhere |
@@ -468,7 +468,7 @@ Role values are matched exactly, case included, as Entra issues them. Role chang
 
 ## PAM: sudo and other services
 
-`shoossh pam-auth` answers PAM's `auth` step for a service, through `pam_exec`: the person authenticates as themselves with their shoossh pass instead of a password. `shoossh-sudo` sets it up for sudo. It displaces `/etc/pam.d/sudo` and `/etc/pam.d/sudo-i` with config-package-dev: dpkg diverts sudo's files to `*.shoossh-orig`, and the names become links to the package's `sudo.shoossh` and `sudo-i.shoossh`. Each has `auth sufficient pam_exec.so quiet seteuid stdout /usr/bin/shoossh pam-auth`, then `@include`s sudo's original, so sudo's own rules, and their changes in sudo's upgrades or on Ubuntu, still apply. Other services that run as root can have the same line. `pam-auth` then:
+`shoossh pam-auth` answers PAM's `auth` step for a service, through `pam_exec`: the person authenticates as themselves with their shoossh pass instead of a password. `shoossh-pam` sets it up for sudo. It displaces `/etc/pam.d/sudo` and `/etc/pam.d/sudo-i` with config-package-dev: dpkg diverts sudo's files to `*.shoossh-orig`, and the names become links to the package's `sudo.shoossh` and `sudo-i.shoossh`. Each has `auth sufficient pam_exec.so quiet seteuid stdout /usr/bin/shoossh pam-auth`, then `@include`s sudo's original, so sudo's own rules, and their changes in sudo's upgrades or on Ubuntu, still apply. Other services that run as root can have the same line. `pam-auth` then:
 
 1. **As root,** reads `SSH_AUTH_SOCK` from the environment of the program that ran it. `pam_exec` passes only PAM's environment, so it reads `/proc/<ppid>/environ`, after checking that the program was started by `PAM_USER` (its real uid). So it only ever answers for the person asking: a service authenticating another account, as `su` does, gets no answer, and PAM goes on to the password.
 2. **As the user,** connects to that socket. The path is the user's choice, so root doesn't open it for them.

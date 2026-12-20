@@ -36,13 +36,13 @@ Description: SSH host setup for shoossh token logins
  ~/.shoossh/authorized_identities, read through a small helper that sudo
  lets the verifier run as root.
 
-Package: shoossh-sudo
+Package: shoossh-pam
 Architecture: all
 Section: admin
 Depends: ${misc:Depends}, shoossh-verifier (= ${source:Version}), sudo, libpam-modules
 Provides: ${diverted-files}
 Conflicts: ${diverted-files}
-Description: sudo without a password, using a shoossh pass
+Description: sudo and other PAM services without a password, using a shoossh pass
  Lets sudo accept a shoossh pass instead of the account's password. When
  someone runs sudo, shoossh asks their SSH agent (forwarded with ssh -A,
  or local) for its shoossh certificate and checks it as it checks an SSH

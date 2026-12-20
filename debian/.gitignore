@@ -7,5 +7,5 @@ files
 *.debhelper
 shoossh/
 shoossh-verifier/
-shoossh-sudo/
+shoossh-pam/
 shoossh-sshd-test/

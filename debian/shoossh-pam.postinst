@@ -1,5 +1,5 @@
 #!/bin/sh
-# shoossh-sudo: let sudo accept a shoossh pass instead of a password.
+# shoossh-pam: let sudo accept a shoossh pass instead of a password.
 #
 # config-package-dev's code, which debhelper adds below, displaces
 # /etc/pam.d/sudo and /etc/pam.d/sudo-i: sudo's own files move to

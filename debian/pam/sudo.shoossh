@@ -1,9 +1,9 @@
 #%PAM-1.0
-# /etc/pam.d/sudo, from shoossh-sudo.
+# /etc/pam.d/sudo, from shoossh-pam.
 #
-# shoossh-sudo has displaced sudo's own /etc/pam.d/sudo to
+# shoossh-pam has displaced sudo's own /etc/pam.d/sudo to
 # /etc/pam.d/sudo.shoossh-orig, and it is included below unchanged: change
-# sudo's rules there. Removing shoossh-sudo puts it back.
+# sudo's rules there. Removing shoossh-pam puts it back.
 #
 # "sufficient": if shoossh approves the request, sudo needs no password; if
 # it doesn't, for any reason, PAM goes on to sudo's own rules, so this can't

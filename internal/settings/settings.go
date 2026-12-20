@@ -226,21 +226,13 @@ func readFile(path string) (Settings, error) {
 
 func envSettings() Settings {
 	return Settings{
-		Tenant:   getenv("SHOOSSH_TENANT"),
-		ClientID: getenv("SHOOSSH_CLIENT_ID"),
-		APIScope: getenv("SHOOSSH_API_SCOPE"),
+		Tenant:   os.Getenv("SHOOSSH_TENANT"),
+		ClientID: os.Getenv("SHOOSSH_CLIENT_ID"),
+		APIScope: os.Getenv("SHOOSSH_API_SCOPE"),
 
-		ConfirmLogins:      getenv("SHOOSSH_CONFIRM_LOGINS"),
-		PrivilegedRequests: getenv("SHOOSSH_PRIVILEGED_REQUESTS"),
+		ConfirmLogins:      os.Getenv("SHOOSSH_CONFIRM_LOGINS"),
+		PrivilegedRequests: os.Getenv("SHOOSSH_PRIVILEGED_REQUESTS"),
 	}
-}
-
-// getenv also reads the older SHOOSH_ names.
-func getenv(name string) string {
-	if v := os.Getenv(name); v != "" {
-		return v
-	}
-	return os.Getenv(strings.Replace(name, "SHOOSSH_", "SHOOSH_", 1))
 }
 
 // Clean removes what copying and pasting a value tends to bring along:

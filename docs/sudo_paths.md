@@ -1,10 +1,10 @@
 # sudo paths and where each check applies
 
-This page shows how `sudo` decides on a server with the `shoossh-sudo` package, and which settings apply at each step. SSH logins are on their own page: [SSH login paths](login_paths.md).
+This page shows how `sudo` decides on a server with the `shoossh-pam` package, and which settings apply at each step. SSH logins are on their own page: [SSH login paths](login_paths.md).
 
 In the chart, **green** arrows are the ways through that shoossh approves, **red** ones can only end in a refusal, and **orange** ones are ways in that don't go through shoossh at all. Grey arrows hand over to `sudo`'s password prompt, which may still let the person in.
 
-With `shoossh-sudo` installed, `sudo` asks shoossh before it asks for the password. If shoossh can't approve, `sudo` asks for the password as before, so it can never lock anyone out.
+With `shoossh-pam` installed, `sudo` asks shoossh before it asks for the password. If shoossh can't approve, `sudo` asks for the password as before, so it can never lock anyone out.
 
 ```mermaid
 flowchart TD

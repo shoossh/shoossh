@@ -33,11 +33,7 @@ type Session struct {
 	UpdatedAt  time.Time `json:"updated_at"`
 }
 
-// legacySecrets are fields earlier versions stored the refresh token in.
-var legacySecrets = []string{"refresh_token", "refresh_token_protected", "refresh_token_protection"}
-
-// Load reads a session file. If the file still holds a refresh token from an
-// earlier version, it is rewritten without it.
+// Load reads a session file.
 func Load(path string) (*Session, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -46,17 +42,6 @@ func Load(path string) (*Session, error) {
 	var s Session
 	if err := json.Unmarshal(data, &s); err != nil {
 		return nil, fmt.Errorf("session file %s: %w", path, err)
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(data, &fields); err == nil {
-		for _, name := range legacySecrets {
-			if _, ok := fields[name]; ok {
-				if err := s.Save(path); err != nil {
-					return nil, fmt.Errorf("remove the refresh token from %s: %w", path, err)
-				}
-				break
-			}
-		}
 	}
 	return &s, nil
 }

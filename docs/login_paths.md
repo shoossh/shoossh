@@ -122,4 +122,4 @@ flowchart LR
 | `privileged_principal` | `verifier.conf` | privileged accounts need the privileged certificate | off |
 | `privileged_role` | `verifier.conf` | privileged accounts need the role | none |
 
-`sudo` with `shoossh-sudo` has its own page: [sudo paths](sudo_paths.md).
+`sudo` with `shoossh-pam` has its own page: [sudo paths](sudo_paths.md).

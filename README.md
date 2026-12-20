@@ -52,7 +52,7 @@ A grant says who may log in as which account. Privileged access is an extra step
 - `root` and other system accounts;
 - accounts in groups that give root without a password, such as `docker` and `lxd`;
 - accounts or grants the administrator marks as privileged;
-- `sudo` without a password, when the server has the `shoossh-sudo` package installed.
+- `sudo` without a password, when the server has the `shoossh-pam` package installed.
 
 Membership of `sudo`, `wheel` or `adm` doesn't count by default: what an account may do once logged in is for `sudoers` to decide, not shoossh.
 

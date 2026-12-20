@@ -72,49 +72,18 @@ func newRootCmd() *cli.Command {
 		Version: currentBuild().String(),
 	}
 	root.PersistentFlags().StringVar(&g.dir, "dir", defaultDir(), "directory for the key and session files")
-	root.PersistentPreRun = func(cmd *cli.Command, _ []string) {
-		if !cmd.Flags().Changed("dir") && getenv("SHOOSSH_DIR") == "" {
-			g.dir = moveLegacyDir(g.dir, cmd.ErrOrStderr())
-		}
-	}
 	root.AddCommand(newLoginCmd(g), newTokenCmd(g), newSSHCertCmd(g), newAgentCmd(g), newStatusCmd(g), newPrivilegedCmd(g), newHostsCmd(g), newLogoutCmd(g), newTrayCmd(g), newVerifyCmd(), newPAMAuthCmd())
 	return root
 }
 
 func defaultDir() string {
-	if d := getenv("SHOOSSH_DIR"); d != "" {
+	if d := os.Getenv("SHOOSSH_DIR"); d != "" {
 		return d
 	}
 	if d, err := os.UserConfigDir(); err == nil {
 		return filepath.Join(d, "shoossh")
 	}
 	return ".shoossh"
-}
-
-// legacyName is the project's old name, used for its settings folder and
-// environment variables before it was renamed shoossh.
-const legacyName = "shoosh"
-
-// moveLegacyDir moves the settings folder from its old name to dir, so a
-// sign-in made before the rename carries on. If the move fails (on Windows,
-// a file in it may be open), it returns the old folder to keep using.
-func moveLegacyDir(dir string, out io.Writer) string {
-	old := filepath.Join(filepath.Dir(dir), legacyName)
-	if filepath.Base(dir) == ".shoossh" {
-		old = filepath.Join(filepath.Dir(dir), "."+legacyName)
-	}
-	if _, err := os.Stat(dir); !errors.Is(err, fs.ErrNotExist) {
-		return dir // already there (or can't tell): leave both alone
-	}
-	if info, err := os.Stat(old); err != nil || !info.IsDir() {
-		return dir
-	}
-	if err := os.Rename(old, dir); err != nil {
-		fmt.Fprintf(out, "shoossh: couldn't move %s to %s (%v); using the old folder for now\n", old, dir, err)
-		return old
-	}
-	fmt.Fprintf(out, "shoossh: moved your settings from %s to %s\n", old, dir)
-	return dir
 }
 
 func (g *globalFlags) sessionPath() string { return filepath.Join(g.dir, "session.json") }
@@ -290,7 +259,7 @@ func keepScopes(g *globalFlags, o signInOptions) []string {
 
 // envPort reads SHOOSSH_REDIRECT_PORT; 0 if unset or not a number.
 func envPort() int {
-	p, _ := strconv.Atoi(getenv("SHOOSSH_REDIRECT_PORT"))
+	p, _ := strconv.Atoi(os.Getenv("SHOOSSH_REDIRECT_PORT"))
 	return p
 }
 
@@ -500,24 +469,15 @@ func otherScheme(s entra.Scheme) entra.Scheme {
 	return entra.SchemeDPoP
 }
 
-// getenv reads a SHOOSSH_ variable, falling back to its name from before the
-// rename (SHOOSH_).
-func getenv(name string) string {
-	if v := os.Getenv(name); v != "" {
-		return v
-	}
-	return os.Getenv(strings.Replace(name, "SHOOSSH_", strings.ToUpper(legacyName)+"_", 1))
-}
-
 func envOr(name, def string) string {
-	if v := getenv(name); v != "" {
+	if v := os.Getenv(name); v != "" {
 		return v
 	}
 	return def
 }
 
 func splitEnv(name string) []string {
-	v := getenv(name)
+	v := os.Getenv(name)
 	if v == "" {
 		return nil
 	}
