@@ -30,17 +30,23 @@ Copy them to the server and install them:
 sudo apt install ./shoossh_<version>_amd64.deb ./shoossh-verifier_<version>_all.deb
 ```
 
-`shoossh-verifier` asks about the server:
+The install asks nothing, and leaves the server as it was: sshd is unchanged until shoossh is configured. To configure it, run:
+
+```
+sudo dpkg-reconfigure shoossh-verifier
+```
+
+It asks about the server:
 
 | Question | What to enter |
 |---|---|
 | Entra directory (tenant) ID | the tenant ID from step 1 |
-| API audiences | the Application ID URI and the application ID, separated by a space, so the server accepts both v1 and v2 tokens |
-| Allowed client application IDs | the application ID, to accept only passes obtained by shoossh. Optional |
+| shoossh application (client) ID | the application ID: the server accepts only passes obtained by shoossh |
+| API audiences | the default, `api://<application-id> <application-id>`, filled in from the application ID, accepts both v1 and v2 tokens. If you gave the API another Application ID URI, enter that instead, without `/ssh.login` |
 | Required app roles | for example `SSH.Prod`: logins need one of these roles. Optional |
-| App role that relaxes the UPN check | for example `SSH.UPNChange`, for people who've been renamed. Optional |
+| App role that relaxes the UPN check | default `SSH.UPNChange`, for people who've been renamed. Empty for none |
 | Only allow logins to accounts in this group | for example `shoossh-users`, so each account is opted in. Optional |
-| App role needed for privileged accounts | for example `SSH.Privileged`, needed for root, system accounts and members of groups that give root without a password, such as `docker`. Optional |
+| App role needed for privileged accounts | default `SSH.Privileged`, needed for root, system accounts and members of groups that give root without a password, such as `docker`. Optional |
 | Require privileged access for privileged accounts? | **Yes** to make each login to those accounts a privileged request, which the person approves with a pop-up, or by switching privileged access on in the tray. Default no |
 | Configure sshd to use the shoossh verifier? | **Yes**, unless you're trying it on a test port first (step 4) |
 | Keep accepting keys in authorized_keys? | **Yes** for now; see step 5 |
@@ -62,12 +68,12 @@ You can also edit `/etc/shoossh/verifier.conf` by hand. Your changes are kept, a
 
 ### Many servers
 
-To install without questions, preseed the answers. Put them in `answers.txt`:
+To configure many servers at install, without questions, preseed the answers. Put them in `answers.txt`:
 
 ```
 shoossh-verifier shoossh-verifier/tenant string <tenant-id>
-shoossh-verifier shoossh-verifier/audiences string api://<application-id> <application-id>
 shoossh-verifier shoossh-verifier/clients string <application-id>
+shoossh-verifier shoossh-verifier/audiences string api://<application-id> <application-id>
 shoossh-verifier shoossh-verifier/require_roles string SSH.Prod
 shoossh-verifier shoossh-verifier/login_groups string shoossh-users
 shoossh-verifier shoossh-verifier/privileged_roles string SSH.Privileged

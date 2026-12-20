@@ -72,7 +72,7 @@ Download the Windows installer, Debian packages and Linux binaries from the [lat
    - On Windows, install the MSI. It needs no administrator rights. Settings can come from the installer, Group Policy, Intune, or a setup file you hand out.
    - On Linux, install the `shoossh` package. On a KDE or GNOME desktop (GNOME needs the AppIndicator extension) the tray app runs the agent; without a desktop, run `shoossh agent`.
    - [The shoossh tray](docs/shoossh-tray.md) is the user manual.
-3. **On each Linux server:** [install the server package](docs/server_installation.md). It asks a few questions and configures `sshd`. A test package runs shoossh on a separate port first, so you can't lock yourself out.
+3. **On each Linux server:** [install the server package](docs/server_installation.md), then run `dpkg-reconfigure shoossh-verifier`: it asks a few questions and configures `sshd`. A test package runs shoossh on a separate port first, so you can't lock yourself out.
 4. **Grant access**, as above.
 5. **Close the side door.** `sshd` still accepts keys in `authorized_keys` until you turn them off. Once shoossh works, the package can do that, with a login banner telling people why their key isn't accepted.
 

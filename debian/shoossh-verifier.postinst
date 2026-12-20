@@ -213,7 +213,8 @@ configure)
 
 	db_get shoossh-verifier/tenant
 	if [ -z "$RET" ]; then
-		echo "shoossh-verifier: not configured yet; run 'dpkg-reconfigure shoossh-verifier'." >&2
+		echo "shoossh-verifier: installed, but not configured: sshd is unchanged." >&2
+		echo "To set up shoossh logins, run 'sudo dpkg-reconfigure shoossh-verifier'." >&2
 		unconfigure_sshd
 		exit 0
 	fi

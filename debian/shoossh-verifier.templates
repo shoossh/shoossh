@@ -9,22 +9,25 @@ Description: Entra directory (tenant) ID:
  Leave this empty to configure shoossh later with
  "dpkg-reconfigure shoossh-verifier".
 
-Template: shoossh-verifier/audiences
-Type: string
-Description: API audiences:
- The audience is the API that shoossh tokens are issued for, exposed by
- the shoossh app registration. Entra names it by its Application ID URI (such as api://shoossh-ssh)
- in v1 tokens, and by its application ID (a GUID) in v2 tokens. Enter
- both, separated by spaces, to accept either.
-
 Template: shoossh-verifier/clients
 Type: string
 Default:
-Description: Allowed client application IDs (optional):
- To accept only tokens obtained by shoossh itself, enter the application
- (client) ID it signs in with: usually the same app registration as the
- API. Separate several with spaces. Leave
- this empty to accept tokens issued to any client app.
+Description: shoossh application (client) ID:
+ The application (client) ID of the app registration shoossh signs in
+ with, a GUID shown on its Overview page. This host accepts only tokens
+ issued to it, so no other app can obtain tokens that log in here.
+ Separate several with spaces.
+
+Template: shoossh-verifier/audiences
+Type: string
+Description: API audiences:
+ The audience is the API that shoossh tokens are issued for. Entra names
+ it by its Application ID URI in v1 tokens, and by its application ID in
+ v2 tokens. The default, api://<app-id> and <app-id>, accepts either,
+ and is right when the API is exposed by the same app registration with
+ its default Application ID URI. Otherwise enter the API's own, as shown
+ under "Expose an API", without a scope such as /ssh.login. Separate
+ several with spaces.
 
 Template: shoossh-verifier/require_roles
 Type: string
@@ -37,14 +40,15 @@ Description: Required app roles (optional):
 
 Template: shoossh-verifier/upn_change_roles
 Type: string
-Default:
+Default: SSH.UPNChange
 Description: App role that relaxes the UPN check (optional):
  Every grant also names the user's UPN, and the token's UPN must match it.
  When someone's UPN changes, their grants stop working until they are
  updated. A token holding one of these app roles may log in even if its
  UPN doesn't match, as long as its object ID does. Assign the role to a
- renamed user in Entra while their grants are fixed, then remove it. For
- example SSH.UPNChange. Leave this empty for no way round the check.
+ renamed user in Entra while their grants are fixed, then remove it. The
+ default, SSH.UPNChange, is the role the shoossh app registration
+ defines. Leave this empty for no way round the check.
 
 Template: shoossh-verifier/login_groups
 Type: string
@@ -58,7 +62,7 @@ Description: Only allow shoossh logins to accounts in this group (optional):
 
 Template: shoossh-verifier/privileged_roles
 Type: string
-Default:
+Default: SSH.Privileged
 Description: App role needed for privileged accounts (optional):
  If set, logging in to a privileged account needs the token to hold one
  of these app roles, assigned per person in Entra (and time-limited with
@@ -67,7 +71,8 @@ Description: App role needed for privileged accounts (optional):
  that gives root without a password: docker, lxd, libvirt, disk, shadow
  or staff. Members of sudo aren't counted: what an account may do once
  logged in is for sudo's own settings. Add 'privileged_group' lines to
- verifier.conf to change the list. For example SSH.Privileged. Leave this empty for no extra
+ verifier.conf to change the list. The default, SSH.Privileged, is the
+ role the shoossh app registration defines. Leave this empty for no extra
  check.
 
 Template: shoossh-verifier/privileged_switch

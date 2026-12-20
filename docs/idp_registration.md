@@ -62,13 +62,15 @@ From the app's **Overview** page, note these values. You need them when you inst
 
 These IDs identify your organisation and app; they aren't secrets. shoossh has no client secret.
 
-## 6. App roles (optional)
+## 6. App roles
 
 App roles let you control SSH access centrally, on top of each server's grants. Servers can require them:
 
 - a role for any login at all, such as `SSH.Prod` on production servers;
-- a role for privileged accounts, such as `SSH.Privileged` for root and root-equivalent accounts;
-- a role that lets renamed people in while their grants are updated, such as `SSH.UPNChange`.
+- a role for privileged accounts, `SSH.Privileged`, for root and root-equivalent accounts;
+- a role that lets renamed people in while their grants are updated, `SSH.UPNChange`.
+
+Servers require `SSH.Privileged` for privileged accounts, and accept `SSH.UPNChange`, by default, so define both, with these values. Until someone holds `SSH.Privileged`, nobody can log in to root on a server with the default answers.
 
 To define one, go to **App roles → Create app role**: allowed member types *Users/Groups*, and a value such as `SSH.Prod`. Values are matched exactly, case included.
 

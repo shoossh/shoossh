@@ -274,7 +274,7 @@ dpkg-buildpackage -us -uc -b
 sudo apt install ../shoossh_<version>_amd64.deb ../shoossh-verifier_<version>_all.deb
 ```
 
-`shoossh` installs the program as `/usr/bin/shoossh`. `shoossh-verifier` asks about the host: the Entra tenant ID, the API's audiences, optionally the allowed client app IDs, any required app roles, the role that relaxes the UPN check, the login group, the role privileged accounts need, and whether to keep accepting keys in `authorized_keys`. It doesn't ask who may log in: that's up to each account's `~/.shoossh/authorized_identities`, or `allow` lines you add in `/etc/shoossh/authorized_identities.d/` (see below). It checks each answer and asks again if one is invalid. Then it:
+`shoossh` installs the program as `/usr/bin/shoossh`. `shoossh-verifier` installs without asking anything, and changes nothing until it is configured. `dpkg-reconfigure shoossh-verifier` asks about the host: the Entra tenant ID, the shoossh application (client) ID, the API's audiences (by default `api://<app-id>` and the ID itself, from the application ID), any required app roles, the role that relaxes the UPN check, the login group, the role privileged accounts need, and whether to keep accepting keys in `authorized_keys`. It doesn't ask who may log in: that's up to each account's `~/.shoossh/authorized_identities`, or `allow` lines you add in `/etc/shoossh/authorized_identities.d/` (see below). It checks each answer and asks again if one is invalid. Then it:
 
 - creates the `shoossh` system user, the `shoossh-users` group, `/var/cache/shoossh` and `/var/log/shoossh.log` (rotated weekly);
 - installs `/etc/sudoers.d/shoossh`, which lets the verifier run the small `read-identities` helper as root, for users' `authorized_identities` files (see below);
@@ -286,8 +286,8 @@ Run `sudo dpkg-reconfigure shoossh-verifier` to change the answers. To set up ma
 
 ```
 shoossh-verifier shoossh-verifier/tenant string <directory-tenant-id>
-shoossh-verifier shoossh-verifier/audiences string api://shoossh-ssh <api-application-id>
 shoossh-verifier shoossh-verifier/clients string <client-application-id>
+shoossh-verifier shoossh-verifier/audiences string api://shoossh-ssh <api-application-id>
 shoossh-verifier shoossh-verifier/require_roles string SSH.Prod
 shoossh-verifier shoossh-verifier/upn_change_roles string SSH.UPNChange
 shoossh-verifier shoossh-verifier/login_groups string shoossh-users
