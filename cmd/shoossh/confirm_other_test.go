@@ -23,10 +23,12 @@ func TestZenityArgs(t *testing.T) {
 func TestZenityChoices(t *testing.T) {
 	both := askChoices{forHost: true, always: true}
 	args := strings.Join(zenityArgs("t", message{}, time.Second, both), "\x00")
-	if !strings.Contains(args, "--extra-button="+forHostLabel()) || !strings.Contains(args, "--extra-button="+alwaysLabel) {
+	if !strings.Contains(args, "--extra-button="+forHostLabel()) || !strings.Contains(args, "--extra-button="+forHostLongLabel()) ||
+		!strings.Contains(args, "--extra-button="+alwaysLabel) {
 		t.Errorf("args: %q", args)
 	}
-	if zenityChoice(forHostLabel()+"\n", both) != agent.ApprovedForHost || zenityChoice(alwaysLabel+"\n", both) != agent.ApprovedAlwaysForHost {
+	if zenityChoice(forHostLabel()+"\n", both) != agent.ApprovedForHost || zenityChoice(forHostLongLabel()+"\n", both) != agent.ApprovedForHostLong ||
+		zenityChoice(alwaysLabel+"\n", both) != agent.ApprovedAlwaysForHost {
 		t.Error("choices not read")
 	}
 	if zenityChoice(alwaysLabel+"\n", askChoices{forHost: true}) != agent.Denied || zenityChoice("", both) != agent.Denied {

@@ -99,6 +99,7 @@ func runAgent(ctx context.Context, g *globalFlags, o agentOptions, logger *log.L
 	priv := &privilege{}
 	keepConfirmMode(ctx, g, a, floor, priv, logger) // before listening
 	a.SetSignLog(signLogger(logger))
+	a.SetBindLog(bindLogger(logger))
 	a.SetAlwaysHosts(hostsFile(g.hostsPath()))
 	holder := &tokenHolder{g: g}
 	holder.serveExtensions(ctx, a)
@@ -168,11 +169,13 @@ func runAgent(ctx context.Context, g *globalFlags, o agentOptions, logger *log.L
 		},
 	}
 	servePrivileged(a, priv, r.Kick)
+	serveHostGrants(a, logger.Printf)
 	holder.onChange = r.Kick // a new sign-in: renew now
 	holder.onSignOut = func() {
 		priv.set(time.Time{})
 		a.ClearCertificate()
-		logger.Printf("signed out: refresh token and certificate forgotten")
+		a.ForgetHosts() // allowed for this sign-in, not the next
+		logger.Printf("signed out: refresh token, certificate and hosts allowed for a while forgotten")
 		r.Kick() // publish the new state now
 	}
 	if ready != nil {

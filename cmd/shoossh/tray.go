@@ -143,6 +143,11 @@ type trayApp struct {
 	keysMenu, keysMore, removeAll *systray.MenuItem
 	keySlots                      []*systray.MenuItem
 	shownKeys                     []ssh.PublicKey
+	// hostsMenu lists the hosts allowed for a while, in slots as keysMenu;
+	// shownGrants are the grant IDs the visible slots stand for.
+	hostsMenu, hostsMore, forgetAll *systray.MenuItem
+	hostSlots                       []*systray.MenuItem
+	shownGrants                     []string
 
 	mu        sync.Mutex
 	renewer   *agent.Renewer // set while this process runs the agent
@@ -204,6 +209,20 @@ func (t *trayApp) onReady() {
 	t.removeAll = t.keysMenu.AddSubMenuItem("Remove all", "Remove every added key; the shoossh certificate stays")
 	go forwardClicks(t.ctx, t.removeAll.ClickedCh, keyClicked, -1)
 	t.keysMenu.Hide()
+	t.hostsMenu = systray.AddMenuItem("Allowed hosts", "Hosts allowed for a while in the pop-up: click one to ask again")
+	hostClicked := make(chan int, 1)
+	for i := range maxHostSlots {
+		item := t.hostsMenu.AddSubMenuItem("", "")
+		item.Hide()
+		t.hostSlots = append(t.hostSlots, item)
+		go forwardClicks(t.ctx, item.ClickedCh, hostClicked, i)
+	}
+	t.hostsMore = t.hostsMenu.AddSubMenuItem("", "")
+	t.hostsMore.Disable()
+	t.hostsMore.Hide()
+	t.forgetAll = t.hostsMenu.AddSubMenuItem("Forget all", "Ask again for every host")
+	go forwardClicks(t.ctx, t.forgetAll.ClickedCh, hostClicked, -1)
+	t.hostsMenu.Hide()
 	systray.AddSeparator()
 	openLog := systray.AddMenuItem("Open log", "Open tray.log")
 	quit := systray.AddMenuItem("Quit", "Stop the tray and its agent")
@@ -250,6 +269,8 @@ func (t *trayApp) onReady() {
 				}
 			case i := <-keyClicked:
 				t.removeKey(i)
+			case i := <-hostClicked:
+				t.forgetHost(i)
 			case <-t.renew.ClickedCh:
 				t.mu.Lock()
 				if t.renewer != nil {
@@ -469,6 +490,7 @@ func (t *trayApp) refresh() {
 		t.priv.Hide()
 	}
 	t.showKeys(running)
+	t.showHosts(running)
 	if inProcess && v.Kind != tray.KindStopped && !v.SignInNeeded {
 		t.renew.Show()
 		t.renew.Enable()
@@ -519,6 +541,62 @@ func (t *trayApp) showKeys(running bool) {
 		t.keysMore.Hide()
 	}
 	t.keysMenu.Show()
+}
+
+// maxHostSlots is how many hosts allowed for a while the menu lists.
+const maxHostSlots = 12
+
+// showHosts lists the hosts allowed for a while in the Allowed hosts menu,
+// which is hidden while there are none.
+func (t *trayApp) showHosts(running bool) {
+	var grants []hostGrantInfo
+	if running {
+		grants, _ = hostGrants(t.g, "")
+	}
+	t.showGrants(grants)
+}
+
+func (t *trayApp) showGrants(grants []hostGrantInfo) {
+	t.shownGrants = t.shownGrants[:0]
+	if len(grants) == 0 {
+		t.hostsMenu.Hide()
+		return
+	}
+	now := time.Now()
+	t.hostsMenu.SetTitle(fmt.Sprintf("Allowed hosts (%d)", len(grants)))
+	for i, item := range t.hostSlots {
+		if i < len(grants) {
+			item.SetTitle(grants[i].title(now))
+			item.SetTooltip(grants[i].detail() + ". Click to ask again.")
+			item.Show()
+			t.shownGrants = append(t.shownGrants, grants[i].ID)
+		} else {
+			item.Hide()
+		}
+	}
+	if more := len(grants) - len(t.hostSlots); more > 0 {
+		t.hostsMore.SetTitle(fmt.Sprintf("and %d more: shoossh hosts lists them", more))
+		t.hostsMore.Show()
+	} else {
+		t.hostsMore.Hide()
+	}
+	t.hostsMenu.Show()
+}
+
+// forgetHost stops allowing the host in slot i, or every host for -1.
+func (t *trayApp) forgetHost(i int) {
+	id := "all"
+	if i >= 0 {
+		if i >= len(t.shownGrants) {
+			return // the menu changed under the click
+		}
+		id = t.shownGrants[i]
+	}
+	grants, err := hostGrants(t.g, id)
+	if err != nil {
+		t.logger.Printf("forget host: %v", err)
+	}
+	t.showGrants(grants)
 }
 
 // agentKeys lists the keys the agent offers.

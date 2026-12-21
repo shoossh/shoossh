@@ -8,7 +8,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/shoossh/shoossh/internal/agent"
 	"github.com/shoossh/shoossh/internal/cli"
@@ -97,43 +99,83 @@ func (f hostsFile) Add(fingerprint, name string) error {
 func newHostsCmd(g *globalFlags) *cli.Command {
 	cmd := &cli.Command{
 		Use:   "hosts [forget <fingerprint> | forget all]",
-		Short: "List or forget hosts always allowed for PAM services that don't raise rights",
-		Long: `List the hosts you chose to always allow, in shoossh's pop-up, for PAM
-services that don't raise rights: such requests from them are signed
-without asking. Hosts are known by their SSH host key, not their name.
-Requests that raise rights, such as sudo, are never always allowed.
+		Short: "List or forget the hosts allowed in shoossh's pop-up",
+		Long: `List the hosts you allowed in shoossh's pop-up, so requests from them are
+signed without asking:
 
-'forget <fingerprint>' stops allowing one host, and 'forget all' every
-host. Hosts allowed for a while are forgotten when the agent restarts.`,
+  - for a while ("Yes, for 1 hour" or "Yes, for 8 hours"): SSH logins to a
+    server, or PAM requests from a host, while the agent runs. Offered only
+    when session binding proves the host: OpenSSH 8.9 or later, not PuTTY.
+    An allowance for an ordinary login doesn't cover privileged ones.
+  - always ("Always on this host"): PAM services that don't raise rights.
+
+Hosts are known by their SSH host key, not their name. 'forget
+<fingerprint>' stops allowing one host, and 'forget all' every host. The
+tray's Allowed hosts menu does the same for hosts allowed for a while.
+Signing out forgets those too.`,
 		RunE: func(cmd *cli.Command, args []string) error {
 			f := hostsFile(g.hostsPath())
 			hosts, err := f.read()
 			if err != nil {
 				return err
 			}
+			grants, grantsErr := hostGrants(g, "")
 			out := cmd.OutOrStdout()
 			switch {
 			case len(args) == 0:
+				switch {
+				case grantsErr != nil:
+					fmt.Fprintf(out, "Allowed for a while: unknown (%v).\n", grantsErr)
+				case len(grants) == 0:
+					fmt.Fprintln(out, "No hosts are allowed for a while.")
+				default:
+					fmt.Fprintln(out, "Allowed for a while:")
+					now := time.Now()
+					for _, h := range grants {
+						fmt.Fprintf(out, "  %s\n    %s\n", h.title(now), h.detail())
+					}
+				}
 				if len(hosts) == 0 {
 					fmt.Fprintln(out, "No hosts are always allowed.")
+				} else {
+					fmt.Fprintln(out, "Always allowed, for PAM services that don't raise rights:")
 				}
 				for _, h := range hosts {
-					fmt.Fprintf(out, "%s  %s\n", h.fingerprint, h.name)
+					fmt.Fprintf(out, "  %s  %s\n", h.fingerprint, h.name)
 				}
 				return nil
 			case len(args) == 2 && args[0] == "forget" && args[1] == "all":
+				if grantsErr == nil {
+					if _, err := hostGrants(g, "all"); err != nil {
+						return err
+					}
+				}
 				return f.write(nil)
 			case len(args) == 2 && args[0] == "forget":
+				forgot := 0
+				for _, h := range grants {
+					if slices.Contains(h.Hosts, args[1]) {
+						if _, err := hostGrants(g, h.ID); err == nil {
+							forgot++
+						}
+					}
+				}
 				kept := hosts[:0]
 				for _, h := range hosts {
 					if h.fingerprint != args[1] {
 						kept = append(kept, h)
 					}
 				}
-				if len(kept) == len(hosts) {
+				if len(kept) < len(hosts) {
+					forgot++
+					if err := f.write(kept); err != nil {
+						return err
+					}
+				}
+				if forgot == 0 {
 					return fmt.Errorf("%s isn't an allowed host", args[1])
 				}
-				return f.write(kept)
+				return nil
 			}
 			return errors.New("usage: shoossh hosts [forget <fingerprint> | forget all]")
 		},

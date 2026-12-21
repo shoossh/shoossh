@@ -55,7 +55,7 @@ func zenityArgs(title string, m message, timeout time.Duration, choices askChoic
 	args := []string{"--question", "--title=" + title, "--text=" + m.pango(),
 		"--default-cancel", "--width=480", fmt.Sprintf("--timeout=%d", int(timeout.Seconds()))}
 	if choices.forHost {
-		args = append(args, "--extra-button="+forHostLabel())
+		args = append(args, "--extra-button="+forHostLabel(), "--extra-button="+forHostLongLabel())
 	}
 	if choices.always {
 		args = append(args, "--extra-button="+alwaysLabel)
@@ -90,6 +90,10 @@ func zenityChoice(out string, choices askChoices) agent.Answer {
 	case forHostLabel():
 		if choices.forHost {
 			return agent.ApprovedForHost
+		}
+	case forHostLongLabel():
+		if choices.forHost {
+			return agent.ApprovedForHostLong
 		}
 	case alwaysLabel:
 		if choices.always {

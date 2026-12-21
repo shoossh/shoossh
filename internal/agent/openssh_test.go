@@ -151,6 +151,10 @@ AllowAgentForwarding yes
 	} else if r.Forwarded || !r.Login || r.User != os.Getenv("USER") && os.Getenv("USER") != "" || r.Host == nil {
 		t.Errorf("direct login: %+v", r)
 	}
+	// Session binding proves the server, so it can be allowed for a while.
+	if r := direct[0]; !r.LoginHostVerified || !r.CanAllowForHost || len(r.hostPath) != 1 {
+		t.Errorf("direct login's server not proved: %+v", r)
+	}
 
 	// On the server, ssh again with the forwarded agent.
 	run(sshPath+" "+opts+" 127.0.0.1 true", true)
@@ -164,6 +168,9 @@ AllowAgentForwarding yes
 	}
 	if r := asked[1]; !r.Forwarded || r.Via == nil || r.Host == nil {
 		t.Errorf("the second hop wasn't seen as forwarded: %+v", r)
+	}
+	if r := asked[1]; !r.LoginHostVerified || !r.CanAllowForHost || len(r.hostPath) != 2 {
+		t.Errorf("forwarded login's path not proved: %+v", r)
 	}
 	mu.Unlock()
 

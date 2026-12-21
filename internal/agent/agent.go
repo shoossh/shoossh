@@ -48,13 +48,15 @@ type Agent struct {
 	askMu       sync.Mutex
 	// signLog: see SetSignLog.
 	signLog func(SignEvent)
+	bindLog func(BindEvent)
 	// privMode and privOn: see SetPrivileged.
 	privMode PrivilegedMode
 	privOn   func() bool
-	// always, hostGrants: hosts allowed for PAM requests (see hosts.go).
+	// always: hosts always allowed for PAM requests; hostGrants: hosts
+	// allowed for a while, by ID (see hosts.go).
 	// localHostKeys, if set, replaces reading this computer's host keys.
 	always        AlwaysHosts
-	hostGrants    map[string]hostGrant
+	hostGrants    map[string]HostGrant
 	localHostKeys func() []ssh.PublicKey
 	// added: keys added with ssh-add, in the order added.
 	added []*addedKey

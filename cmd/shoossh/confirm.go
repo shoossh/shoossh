@@ -128,8 +128,10 @@ func askChoicesFor(r agent.SignRequest) askChoices {
 	return askChoices{forHost: r.CanAllowForHost, always: r.CanAlwaysForHost}
 }
 
-// Button labels for allowing on the host.
-func forHostLabel() string { return "Yes, on this host for " + hostAllowanceText() }
+// Button labels for allowing on the host: for a while, short or long, or
+// always.
+func forHostLabel() string     { return "Yes, for " + durationText(agent.HostAllowance) }
+func forHostLongLabel() string { return "Yes, for " + durationText(agent.HostAllowanceLong) }
 
 const alwaysLabel = "Always on this host"
 
@@ -141,9 +143,46 @@ func signLogger(logger *log.Logger) func(agent.SignEvent) {
 	}
 }
 
-// hostAllowanceText says how long "allow on this host" lasts.
-func hostAllowanceText() string {
-	m := int(agent.HostAllowance.Minutes())
+// bindLogger logs every session-bind: OpenSSH 8.9 and later tell the agent
+// which server each connection is for, proved by the server's signature,
+// and whether it is forwarding the agent there. Clients that don't, such
+// as PuTTY, show up in the sign log as "not session-bound".
+func bindLogger(logger *log.Logger) func(agent.BindEvent) {
+	return func(ev agent.BindEvent) {
+		logger.Printf("%s", describeBind(ev, knownHostNames))
+	}
+}
+
+func describeBind(ev agent.BindEvent, names func(ssh.PublicKey) string) string {
+	if ev.Err != nil {
+		return "session-bind refused: " + strings.TrimPrefix(ev.Err.Error(), "agent: ")
+	}
+	what := "logging in to "
+	if ev.Forwarding {
+		what = "forwarding the agent to "
+	}
+	s := "session-bind: " + what + hostName(ev.HostKey, names)
+	if ev.Hop > 1 {
+		s += fmt.Sprintf(" (hop %d)", ev.Hop)
+	}
+	return s
+}
+
+// hostName names a host key: its known_hosts names and fingerprint.
+func hostName(k ssh.PublicKey, names func(ssh.PublicKey) string) string {
+	if k == nil {
+		return "an unnamed server"
+	}
+	fp := ssh.FingerprintSHA256(k)
+	if n := names(k); n != "" {
+		return n + " (" + fp + ")"
+	}
+	return fp
+}
+
+// durationText says how long an allowance lasts, such as "8 hours".
+func durationText(d time.Duration) string {
+	m := int(d.Minutes())
 	switch {
 	case m == 60:
 		return "1 hour"
@@ -199,7 +238,17 @@ func describeRequest(r agent.SignRequest, names func(ssh.PublicKey) string) stri
 	case r.Forwarded:
 		b.WriteString(", forwarded from " + host(r.Via))
 	case !r.Bound:
-		b.WriteString(", forwarding unknown")
+		b.WriteString(", not session-bound, so forwarding unknown")
+	}
+	if r.Login && r.Bound && r.Key == nil {
+		switch {
+		case r.LoginHostVerified:
+			b.WriteString(", server proved by session-bind")
+		case r.Host == nil:
+			b.WriteString(", server not named by a session-bind")
+		default:
+			b.WriteString(", server not proved: the login's session isn't the bound one")
+		}
 	}
 	return b.String()
 }
@@ -210,7 +259,9 @@ func signOutcome(ev agent.SignEvent) string {
 	case ev.Err == nil && ev.Asked:
 		switch ev.Answer {
 		case agent.ApprovedForHost:
-			return "signed, approved in the pop-up, and on this host for " + hostAllowanceText()
+			return "signed, approved in the pop-up, and on this host for " + durationText(agent.HostAllowance)
+		case agent.ApprovedForHostLong:
+			return "signed, approved in the pop-up, and on this host for " + durationText(agent.HostAllowanceLong)
 		case agent.ApprovedAlwaysForHost:
 			return "signed, approved in the pop-up, and always on this host"
 		}
@@ -357,6 +408,21 @@ func confirmText(r agent.SignRequest, names func(ssh.PublicKey) string) message 
 		m.addf(", where you're logged in with agent forwarding. Allow it only if you started this %s yourself.\n\n", what)
 	case !r.Bound:
 		m.add("The SSH client didn't say whether this request is forwarded from another server.\n\n")
+	}
+	if r.CanAllowForHost {
+		// Session binding proved the host: say what the timed buttons do.
+		what := "logins to this server"
+		switch {
+		case r.PAM:
+			what = "such requests from this host"
+		case r.Forwarded:
+			what = "logins to this server, forwarded the same way,"
+		}
+		m.addf("\"Yes, for …\" also allows %s without asking, for that long", what)
+		if !r.Privileged {
+			m.add(", unless they need privileged access")
+		}
+		m.add(".\n\n")
 	}
 	m.add("Allow it?")
 	return m

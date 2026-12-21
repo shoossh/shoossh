@@ -183,18 +183,22 @@ func TestSignLogLines(t *testing.T) {
 		ev   agent.SignEvent
 		want string
 	}{
-		{agent.SignEvent{Request: agent.SignRequest{User: "root", Login: true, Bound: true, Host: web}},
-			"login as root on web1 (" + fp(web) + "): signed"},
-		{agent.SignEvent{Request: agent.SignRequest{User: "deploy", Login: true, Bound: true, Forwarded: true, Host: web, Via: jump}, Asked: true, Answer: agent.Approved},
-			"login as deploy on web1 (" + fp(web) + "), forwarded from " + fp(jump) + ": signed, approved in the pop-up"},
+		{agent.SignEvent{Request: agent.SignRequest{User: "root", Login: true, Bound: true, Host: web, LoginHostVerified: true}},
+			"login as root on web1 (" + fp(web) + "), server proved by session-bind: signed"},
+		{agent.SignEvent{Request: agent.SignRequest{User: "deploy", Login: true, Bound: true, Forwarded: true, Host: web, Via: jump, LoginHostVerified: true}, Asked: true, Answer: agent.Approved},
+			"login as deploy on web1 (" + fp(web) + "), forwarded from " + fp(jump) + ", server proved by session-bind: signed, approved in the pop-up"},
 		{agent.SignEvent{Request: agent.SignRequest{User: "root", Login: true}, Asked: true, Answer: agent.Denied, Err: agent.ErrDenied},
-			"login as root on an unnamed server, forwarding unknown: refused, denied in the pop-up"},
-		{agent.SignEvent{Request: agent.SignRequest{User: "root", Login: true, Bound: true, Host: web}, Asked: true, Answer: agent.NoAnswer, Err: agent.ErrDenied},
-			"login as root on web1 (" + fp(web) + "): refused, no answer in the pop-up in time"},
-		{agent.SignEvent{Request: agent.SignRequest{User: "root", Login: true, Bound: true, Host: web}, Asked: true, Err: agent.ErrDenied},
-			"login as root on web1 (" + fp(web) + "): refused, the pop-up couldn't be shown"},
-		{agent.SignEvent{Request: agent.SignRequest{User: "root", Login: true, Bound: true, Host: web}, Asked: true, Answer: agent.Approved, Err: errors.New("agent: no current shoossh certificate")},
-			"login as root on web1 (" + fp(web) + "): approved in the pop-up, but not signed: agent: no current shoossh certificate"},
+			"login as root on an unnamed server, not session-bound, so forwarding unknown: refused, denied in the pop-up"},
+		{agent.SignEvent{Request: agent.SignRequest{User: "root", Login: true, Bound: true, Host: web, LoginHostVerified: true}, Asked: true, Answer: agent.NoAnswer, Err: agent.ErrDenied},
+			"login as root on web1 (" + fp(web) + "), server proved by session-bind: refused, no answer in the pop-up in time"},
+		{agent.SignEvent{Request: agent.SignRequest{User: "root", Login: true, Bound: true, Host: web, LoginHostVerified: true}, Asked: true, Err: agent.ErrDenied},
+			"login as root on web1 (" + fp(web) + "), server proved by session-bind: refused, the pop-up couldn't be shown"},
+		{agent.SignEvent{Request: agent.SignRequest{User: "root", Login: true, Bound: true, Host: web, LoginHostVerified: true}, Asked: true, Answer: agent.Approved, Err: errors.New("agent: no current shoossh certificate")},
+			"login as root on web1 (" + fp(web) + "), server proved by session-bind: approved in the pop-up, but not signed: agent: no current shoossh certificate"},
+		{agent.SignEvent{Request: agent.SignRequest{User: "root", Login: true, Bound: true, Host: web}, Asked: true, Answer: agent.ApprovedForHostLong},
+			"login as root on web1 (" + fp(web) + "), server not proved: the login's session isn't the bound one: signed, approved in the pop-up, and on this host for 8 hours"},
+		{agent.SignEvent{Request: agent.SignRequest{User: "root", Login: true, Bound: true, Forwarded: true, Via: jump}, HostAllowed: true},
+			"login as root on an unnamed server, forwarded from " + fp(jump) + ", server not named by a session-bind: signed, as this host is allowed"},
 		{agent.SignEvent{Request: agent.SignRequest{PAM: true, PAMService: "sudo", User: "alice", PAMHost: "db1", Bound: true, Privileged: true}, Refused: "privileged requests are set to deny", Err: agent.ErrDenied},
 			"sudo on db1 as alice, privileged: refused: privileged requests are set to deny"},
 		{agent.SignEvent{Request: agent.SignRequest{PAM: true, PAMService: "vlock", User: "alice", PAMHost: "db1", Bound: true}},
@@ -230,5 +234,29 @@ func TestConfirmTextPAMHost(t *testing.T) {
 	unsigned := confirmText(agent.SignRequest{PAM: true, PAMService: "sudo", User: "alice", PAMHost: "web1", Bound: true}, names).plain()
 	if !strings.Contains(unsigned, "didn't prove which host") {
 		t.Errorf("unsigned:\n%s", unsigned)
+	}
+}
+
+func TestBindLogLines(t *testing.T) {
+	web, jump := testHostKey(t), testHostKey(t)
+	names := func(k ssh.PublicKey) string {
+		if string(k.Marshal()) == string(web.Marshal()) {
+			return "web1"
+		}
+		return ""
+	}
+	fp := ssh.FingerprintSHA256
+	for _, c := range []struct {
+		ev   agent.BindEvent
+		want string
+	}{
+		{agent.BindEvent{HostKey: web, Hop: 1}, "session-bind: logging in to web1 (" + fp(web) + ")"},
+		{agent.BindEvent{HostKey: jump, Forwarding: true, Hop: 1}, "session-bind: forwarding the agent to " + fp(jump)},
+		{agent.BindEvent{HostKey: web, Hop: 2}, "session-bind: logging in to web1 (" + fp(web) + ") (hop 2)"},
+		{agent.BindEvent{Err: errors.New("agent: session-bind signature doesn't verify: x")}, "session-bind refused: session-bind signature doesn't verify: x"},
+	} {
+		if got := describeBind(c.ev, names); got != c.want {
+			t.Errorf("got  %s\nwant %s", got, c.want)
+		}
 	}
 }

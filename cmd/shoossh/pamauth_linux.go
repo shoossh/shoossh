@@ -93,11 +93,12 @@ func pamAuth(ctx context.Context, configPath string) (msg string, err error) {
 	if os.Geteuid() != 0 {
 		return "", errors.New("pam-auth needs root: give pam_exec the seteuid option, in a service that runs as root")
 	}
-	u, err := user.Lookup(name)
+	// Through NSS (getent), as the verifier does: os/user, built without
+	// cgo, reads only /etc/passwd, and misses LDAP and SSSD accounts.
+	_, uid, err := authid.Lookup(name)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("PAM_USER %s: %w", name, err)
 	}
-	uid, _ := strconv.Atoi(u.Uid)
 
 	// 1. As root: which agent is the person using? Only a program they
 	// started themselves is asked, so this never answers for anyone else.

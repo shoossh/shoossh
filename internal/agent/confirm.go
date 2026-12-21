@@ -104,6 +104,11 @@ type SignRequest struct {
 	// server than the host it names: a relay, or a second hop.
 	PAMHostKey                       ssh.PublicKey
 	PAMHostVerified, PAMHostMismatch bool
+	// LoginHostVerified: an SSH login whose server is proved by session
+	// binding: the request's session is the one ssh bound to that server,
+	// straight or through servers that forward the agent (hostPath).
+	LoginHostVerified bool
+	hostPath          []ssh.PublicKey
 	// CanAllowForHost and CanAlwaysForHost say which answers that allow
 	// on the host the pop-up may offer: for a while, or always.
 	CanAllowForHost, CanAlwaysForHost bool
@@ -147,11 +152,13 @@ const (
 	// ApprovedAlwaysForHost: the user said yes, and to always allow such
 	// requests from this host.
 	ApprovedAlwaysForHost
+	// ApprovedForHostLong: as ApprovedForHost, for HostAllowanceLong.
+	ApprovedForHostLong
 )
 
 // Yes reports whether the answer lets the agent sign.
 func (ans Answer) Yes() bool {
-	return ans == Approved || ans == ApprovedForHost || ans == ApprovedAlwaysForHost
+	return ans == Approved || ans == ApprovedForHost || ans == ApprovedForHostLong || ans == ApprovedAlwaysForHost
 }
 
 // ConfirmFunc asks the user whether to sign. It returns NotShown if it
@@ -202,7 +209,27 @@ type conn struct {
 
 type sessionBind struct {
 	hostKey    ssh.PublicKey
+	sessionID  []byte
 	forwarding bool
+}
+
+// BindEvent is one session-bind a client sent, for the log.
+type BindEvent struct {
+	// HostKey is the server ssh bound the connection to; Forwarding: ssh
+	// is forwarding the agent to it, rather than logging in to it.
+	HostKey    ssh.PublicKey
+	Forwarding bool
+	// Hop counts the binds on the connection, from 1.
+	Hop int
+	// Err says why the agent refused it, or is nil.
+	Err error
+}
+
+// SetBindLog sets a function told about every session-bind.
+func (a *Agent) SetBindLog(f func(BindEvent)) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.bindLog = f
 }
 
 // sessionBindExt is OpenSSH's session-bind@openssh.com: from OpenSSH 8.9,
@@ -225,26 +252,42 @@ func (c *conn) Extension(name string, contents []byte) ([]byte, error) {
 		Signature  []byte
 		Forwarding bool
 	}
-	if err := ssh.Unmarshal(contents, &msg); err != nil {
-		return nil, fmt.Errorf("agent: session-bind: %w", err)
+	ev := BindEvent{}
+	defer func() {
+		c.Agent.mu.RLock()
+		logf := c.Agent.bindLog
+		c.Agent.mu.RUnlock()
+		if logf != nil {
+			logf(ev)
+		}
+	}()
+	fail := func(err error) ([]byte, error) {
+		ev.Err = err
+		return nil, err
 	}
+	if err := ssh.Unmarshal(contents, &msg); err != nil {
+		return fail(fmt.Errorf("agent: session-bind: %w", err))
+	}
+	ev.Forwarding = msg.Forwarding
 	key, err := ssh.ParsePublicKey(msg.HostKey)
 	if err != nil {
-		return nil, fmt.Errorf("agent: session-bind host key: %w", err)
+		return fail(fmt.Errorf("agent: session-bind host key: %w", err))
 	}
+	ev.HostKey = key
 	sig := new(ssh.Signature)
 	if err := ssh.Unmarshal(msg.Signature, sig); err != nil {
-		return nil, fmt.Errorf("agent: session-bind signature: %w", err)
+		return fail(fmt.Errorf("agent: session-bind signature: %w", err))
 	}
 	if err := key.Verify(msg.SessionID, sig); err != nil {
-		return nil, fmt.Errorf("agent: session-bind signature doesn't verify: %w", err)
+		return fail(fmt.Errorf("agent: session-bind signature doesn't verify: %w", err))
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	ev.Hop = len(c.binds) + 1
 	if len(c.binds) >= 16 {
-		return nil, errors.New("agent: too many session-binds on one connection")
+		return fail(errors.New("agent: too many session-binds on one connection"))
 	}
-	c.binds = append(c.binds, sessionBind{key, msg.Forwarding})
+	c.binds = append(c.binds, sessionBind{key, msg.SessionID, msg.Forwarding})
 	return []byte{agentSuccess}, nil
 }
 
@@ -307,7 +350,7 @@ func (c *conn) sign(key ssh.PublicKey, data []byte, flags sshagent.SignatureFlag
 		}
 		ev.Asked = true
 		ev.Answer = c.Agent.approve(ask, *r)
-		c.Agent.rememberHost(*r, ev.Answer, r.PAMHost)
+		c.Agent.rememberHost(*r, ev.Answer)
 		return ev.Answer.Yes()
 	}
 	// hostAllowed: no need to ask, as the person allowed this host.
@@ -345,10 +388,11 @@ func (c *conn) sign(key ssh.PublicKey, data []byte, flags sshagent.SignatureFlag
 	// it names: both certificates share the key.
 	r.Privileged = r.pamPrivileged || isCert(privCert, key.Marshal()) || isCert(privCert, r.loginKey) || isCert(pamPrivCert, key.Marshal())
 	// Allowing on the host is offered only for a host known for sure, and
-	// never past a setting to ask every time; always, only where rights
-	// aren't raised.
-	r.CanAllowForHost = r.PAM && r.PAMHostVerified && !(r.Privileged && privMode == PrivilegedAsk)
-	r.CanAlwaysForHost = r.CanAllowForHost && !r.Privileged
+	// never past a setting to ask every time; always, only for PAM where
+	// rights aren't raised.
+	_, proved := grantFor(*r)
+	r.CanAllowForHost = proved && !(r.Privileged && privMode == PrivilegedAsk)
+	r.CanAlwaysForHost = r.CanAllowForHost && r.PAM && !r.Privileged
 	if r.Privileged {
 		r.On = privOn != nil && privOn()
 		switch {
@@ -397,7 +441,8 @@ func isCert(cert *ssh.Certificate, blob []byte) bool {
 // request describes data for the user, from what this connection was told.
 func (c *conn) request(data []byte) SignRequest {
 	var r SignRequest
-	r.User, r.loginKey, r.Login = loginUser(data)
+	login, isLogin := parseLogin(data)
+	r.User, r.loginKey, r.Login = login.User, login.PubKey, isLogin
 	ch, isPAM := sshcert.ParsePAMChallenge(data)
 	if isPAM {
 		r.PAM, r.User, r.PAMHost, r.PAMService, r.pamPrivileged = true, ch.User, ch.Host, ch.Service, ch.Privileged
@@ -415,6 +460,7 @@ func (c *conn) request(data []byte) SignRequest {
 	}
 	if n := len(c.binds); n > 0 && !c.binds[n-1].forwarding {
 		r.Host = c.binds[n-1].hostKey // the server being logged in to
+		r.LoginHostVerified, r.hostPath = c.provedLogin(login, isLogin)
 	}
 	if isPAM {
 		c.Agent.checkPAMHost(&r, ch.HostKeys)
@@ -422,11 +468,47 @@ func (c *conn) request(data []byte) SignRequest {
 	return r
 }
 
-// loginUser reads the account from an SSH publickey login request
-// (RFC 4252 section 7), the data ssh asks an agent to sign. OpenSSH 8.9 and
-// later use publickey-hostbound-v00@openssh.com, which adds the server's
-// host key at the end.
-func loginUser(data []byte) (user string, key []byte, ok bool) {
+// provedLogin reports whether login goes to the server this connection
+// was last bound to, as OpenSSH's own agent checks: the login's session
+// is the bound one, and a host-bound login names the same host key. Every
+// bind before it must be ssh forwarding the agent: then the path, the
+// servers in order, is proved hop by hop, each by its signature. c.mu is
+// held.
+func (c *conn) provedLogin(login loginRequest, isLogin bool) (bool, []ssh.PublicKey) {
+	n := len(c.binds)
+	if !isLogin || n == 0 {
+		return false, nil
+	}
+	last := c.binds[n-1]
+	if last.forwarding || !bytes.Equal(login.SessionID, last.sessionID) {
+		return false, nil
+	}
+	if login.HostKey != nil && !bytes.Equal(login.HostKey, last.hostKey.Marshal()) {
+		return false, nil
+	}
+	path := make([]ssh.PublicKey, n)
+	for i, b := range c.binds {
+		if i < n-1 && !b.forwarding {
+			return false, nil
+		}
+		path[i] = b.hostKey
+	}
+	return true, path
+}
+
+// loginRequest is an SSH publickey login request (RFC 4252 section 7),
+// the data ssh asks an agent to sign.
+type loginRequest struct {
+	SessionID []byte
+	User      string
+	PubKey    []byte
+	// HostKey is the server's host key, which OpenSSH 8.9 and later add
+	// with publickey-hostbound-v00@openssh.com; nil with plain publickey.
+	HostKey []byte
+}
+
+// parseLogin reads an SSH publickey login request.
+func parseLogin(data []byte) (loginRequest, bool) {
 	var req struct {
 		SessionID []byte
 		Type      byte
@@ -439,13 +521,27 @@ func loginUser(data []byte) (user string, key []byte, ok bool) {
 		Rest      []byte `ssh:"rest"`
 	}
 	if err := ssh.Unmarshal(data, &req); err != nil || req.Type != 50 || !req.HasSig {
-		return "", nil, false
+		return loginRequest{}, false
 	}
+	l := loginRequest{SessionID: req.SessionID, User: req.User, PubKey: req.PubKey}
 	switch req.Method {
 	case "publickey":
 	case "publickey-hostbound-v00@openssh.com":
+		var hb struct {
+			HostKey []byte
+		}
+		if err := ssh.Unmarshal(req.Rest, &hb); err != nil {
+			return loginRequest{}, false
+		}
+		l.HostKey = hb.HostKey
 	default:
-		return "", nil, false
+		return loginRequest{}, false
 	}
-	return req.User, req.PubKey, true
+	return l, true
+}
+
+// loginUser reads the account and key from an SSH publickey login request.
+func loginUser(data []byte) (user string, key []byte, ok bool) {
+	l, ok := parseLogin(data)
+	return l.User, l.PubKey, ok
 }

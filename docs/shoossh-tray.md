@@ -52,6 +52,7 @@ Below that:
 | **Renew now** | Gets a fresh pass now, rather than waiting. Useful after an administrator changes your roles |
 | **Privileged access** | Only shown if you're allowed privileged access (see below) |
 | **Added keys (2)** | Only shown when you've added other keys with `ssh-add` (see below). Choosing a key removes it from shoossh; **Remove all** removes them all. Your shoossh pass stays |
+| **Allowed hosts (1)** | Only shown while you've allowed a host for a while in the pop-up (see below), such as *Logins to web1, until 6:30 pm (7:59 remaining)*. Choosing one makes shoossh ask again for that host; **Forget all** does so for every host |
 | **Open log** | Opens the tray's log, `tray.log`, which says what it did and why |
 | **Quit** | Stops the tray. SSH logins with shoossh stop working until it starts again |
 
@@ -112,6 +113,21 @@ When it asks depends on **Ask before each SSH login** in Settings:
 | Only for requests forwarded from a server (the default) | logins a server you're connected to asks for through agent forwarding (`ssh -A`) |
 | For forwarded or unspecified requests | those, and logins from PuTTY, WinSCP and older ssh, which don't say whether they're forwarded |
 | For every login | every login |
+
+### Allowing a host for a while
+
+When shoossh can prove which server a login is for, the pop-up also offers **Yes, for 1 hour** and **Yes, for 8 hours**. Either lets the login go ahead and stops asking about logins to that server for that long:
+
+- **Proved by session binding.** OpenSSH 8.9 and later tell shoossh which server each connection is for, signed by that server's host key; shoossh checks that the login is for that same connection. PuTTY, WinSCP and older ssh don't, so for them the pop-up offers only Yes and No.
+- **Per server, and per path.** A server is known by its host key. Allowing logins to web1 straight from your computer doesn't allow them when they come forwarded through another server, and allowing them through jump1 allows them only through jump1.
+- **Privileged logins need their own.** Allowing an ordinary login doesn't cover privileged ones, such as root; allowing a privileged login covers both. With **Privileged requests** set to always ask, privileged logins are never allowed for a while.
+- **Not for keys added with `ssh-add`**, only for your shoossh pass.
+
+sudo pop-ups offer the same two buttons, for sudo from that host.
+
+The tray's **Allowed hosts** menu lists what you've allowed, and choosing one forgets it. So do `shoossh hosts` and `shoossh hosts forget <fingerprint>`. Signing out, quitting the tray or restarting the agent forgets them all.
+
+The tray's log, `tray.log`, records each session binding, such as *session-bind: logging in to web1 (SHA256:…)*, and says for each login whether the server was proved by it.
 
 **A forwarded request you didn't start is a warning sign:** someone on that server may be using your connection to log in elsewhere as you. Refuse it, and tell your administrator.
 

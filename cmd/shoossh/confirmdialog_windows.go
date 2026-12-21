@@ -5,6 +5,7 @@ package main
 import (
 	"errors"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 	"unsafe"
@@ -40,6 +41,7 @@ const (
 	idNo              = 7
 	idForHost         = 100
 	idAlways          = 101
+	idForHostLong     = 102
 	idiWarning        = 32515
 	diNormal          = 0x0003
 	bkTransparent     = 1
@@ -49,7 +51,7 @@ const (
 	askIcon                = 32
 	askText                = 400 // the text's width
 	askButtonW, askButtonH = 96, 28
-	askChoiceW             = 200 // a button allowing on the host
+	askChoiceW             = 150 // a button allowing on the host
 )
 
 type paintStruct struct {
@@ -154,15 +156,32 @@ func runAskDialog(title string, m message, timeout time.Duration, choices askCho
 	bw, bh, gap := sc(askButtonW), sc(askButtonH), sc(8)
 	right := w.textX + sc(askText)
 	// The choices allowing on the host: a row of their own, above Yes and
-	// No, as their labels are long.
+	// No, as their labels are long. The window widens if they need it.
 	if choices.forHost || choices.always {
-		cw, x := sc(askChoiceW), right
-		if choices.always {
-			newButton(hwnd, "&"+alwaysLabel, x-cw, y, cw, bh, idAlways, w.font)
-			x -= cw + gap
+		type choice struct {
+			label string
+			id    uintptr
 		}
+		var row []choice
 		if choices.forHost {
-			newButton(hwnd, "&"+forHostLabel(), x-cw, y, cw, bh, idForHost, w.font)
+			row = append(row, choice{forHostLabel(), idForHost}, choice{forHostLongLabel(), idForHostLong})
+		}
+		if choices.always {
+			row = append(row, choice{alwaysLabel, idAlways})
+		}
+		cw := sc(askChoiceW)
+		if need := margin + int32(len(row))*(cw+gap) - gap; need > right {
+			right = need
+		}
+		x := right - int32(len(row))*(cw+gap) + gap
+		for _, c := range row {
+			// Alt+1, Alt+8, Alt+A: Alt+Y is Yes.
+			label := strings.Replace(c.label, "for ", "for &", 1)
+			if c.id == idAlways {
+				label = "&" + label
+			}
+			newButton(hwnd, label, x, y, cw, bh, c.id, w.font)
+			x += cw + gap
 		}
 		y += bh + gap
 	}
@@ -290,6 +309,12 @@ func askProc(hwnd windows.HWND, msg uint32, wparam, lparam uintptr) uintptr {
 		case idForHost:
 			if w.choices.forHost {
 				w.answer = agent.ApprovedForHost
+			}
+			procDestroyWindow.Call(uintptr(hwnd))
+			return 0
+		case idForHostLong:
+			if w.choices.forHost {
+				w.answer = agent.ApprovedForHostLong
 			}
 			procDestroyWindow.Call(uintptr(hwnd))
 			return 0
