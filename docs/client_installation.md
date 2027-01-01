@@ -68,6 +68,8 @@ Add `SSH_URL_HANDLER=0` to leave `ssh:` links alone.
 
 To set values users can't change, use Group Policy or Intune instead. Set the string values `TenantId`, `ClientId` and `ApiScope` under `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\shoossh`; the Settings page then shows them as read-only. `ConfirmLogins` (`all`, `forwarded-or-unspecified`, `forwarded` or `none`) makes everyone [confirm logins](#confirming-logins), and `LockedRequests` (`deny` or `allow`) sets what happens [while the computer is locked](#while-the-computer-is-locked).
 
+To set them with a registry file, edit [`shoossh-policy.reg`](../packaging/windows/shoossh-policy.reg): put in your IDs, and choose from the optional settings its comments explain. Then import it as an administrator with `reg import shoossh-policy.reg`, and restart the tray. [`shoossh-policy-remove.reg`](../packaging/windows/shoossh-policy-remove.reg) removes the whole policy.
+
 ### Upgrade and remove
 
 Install a newer MSI over the old one: it stops the tray, upgrades, and starts it again, keeping your settings. Removing shoossh, in **Settings → Apps**, keeps your settings folder, `%APPDATA%\shoossh`, and with it your key.

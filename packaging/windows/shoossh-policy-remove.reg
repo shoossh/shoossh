@@ -1,0 +1,5 @@
+Windows Registry Editor Version 5.00
+
+; Removes the shoossh policy, and everything set in it.
+
+[-HKEY_LOCAL_MACHINE\SOFTWARE\Policies\shoossh]

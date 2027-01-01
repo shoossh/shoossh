@@ -1,0 +1,42 @@
+Windows Registry Editor Version 5.00
+
+; shoossh policy, for everyone on this computer. Users can't change these.
+; Put your own IDs in place of the <...> first. Don't commit the result.
+
+[HKEY_LOCAL_MACHINE\SOFTWARE\Policies\shoossh]
+"TenantId"="<tenant-id>"
+"ClientId"="<client-id>"
+"ApiScope"="api://<application-id>/ssh.login"
+
+; ---------------------------------------------------------------------
+; Optional settings. Each one below is off until you delete the ; in front
+; of its "Name"="value" line. Until then, each person chooses their own.
+;
+; To unlock a setting later, import a line with - as the value, such as:
+;   "ConfirmLogins"=-
+; ---------------------------------------------------------------------
+
+; ConfirmLogins: when to ask with a pop-up before an SSH login.
+;   all                       every login
+;   forwarded-or-unspecified  requests forwarded from a server, and programs
+;                             that don't say, such as PuTTY and WinSCP (default)
+;   forwarded                 only requests known to be forwarded from a server
+;   none                      never
+;"ConfirmLogins"="forwarded-or-unspecified"
+
+; PrivilegedRequests: root logins, sudo and other privileged requests.
+;   ask-when-off  ask, except for the person's own logins while they have
+;                 privileged access switched on (default)
+;   ask           always ask
+;   deny          refuse them all
+;"PrivilegedRequests"="ask-when-off"
+
+; LockedRequests: while the computer's screen is locked.
+;   deny   refuse logins and hide keys (default)
+;   allow  carry on as usual, for long unattended jobs
+;"LockedRequests"="deny"
+
+; SilentSignIn: sign in with the person's Windows sign-in.
+;   on   use it, and open the browser only when needed (default)
+;   off  always use the browser
+;"SilentSignIn"="on"
