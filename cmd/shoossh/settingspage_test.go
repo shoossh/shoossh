@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"io"
 	"log"
 	"mime/multipart"
@@ -358,28 +359,26 @@ func TestSettingsPageTabs(t *testing.T) {
 	check("mistake on Directory", body, tabDirectory)
 }
 
-// With nothing set, the form shows what the tray uses: the last sign-in.
+// Only the settings count: a last sign-in's values aren't shown, and aren't
+// enough to sign in with, as a new computer has none.
 func TestSettingsPageLastSignIn(t *testing.T) {
-	_, u, dir := newPage(t, "")
-	pu, _ := url.Parse(u)
+	p, u, dir := newPage(t, "")
 	scope := "api://" + pageClient + "/ssh.login"
 	last := &session.Session{TenantID: pageTenant, ClientID: pageClient, APIScopes: []string{scope}}
 	if err := last.Save(filepath.Join(dir, "session.json")); err != nil {
 		t.Fatal(err)
 	}
-	_, body := get(t, u)
-	for _, v := range []string{pageTenant, pageClient, scope} {
-		if !strings.Contains(body, `value="`+v+`"`) {
-			t.Errorf("%s isn't shown", v)
-		}
+	if _, body := get(t, u); strings.Contains(body, pageTenant) || strings.Contains(body, pageClient) {
+		t.Errorf("the last sign-in is shown:\n%s", body)
 	}
-	if s, _ := settings.ReadUser(dir); s != (settings.Settings{}) {
-		t.Errorf("opening the page saved %+v", s)
+	if _, err := p.t.signInOptions(); !errors.Is(err, errNoSettings) {
+		t.Errorf("signs in without settings: %v", err)
 	}
-	// Saved settings win, and another app doesn't get the last one's scope.
-	post(t, u, url.Values{"client_id": {pageTenant}, "action": {"save"}}, "http://"+pu.Host)
-	_, body = get(t, u)
-	if strings.Contains(body, scope) || strings.Contains(body, `value="`+pageClient+`"`) {
-		t.Errorf("last sign-in shown over the saved app:\n%s", body)
+	if err := settings.SaveUser(dir, settings.Settings{Tenant: pageClient, ClientID: pageTenant, APIScope: "api://x/ssh.login"}); err != nil {
+		t.Fatal(err)
+	}
+	o, err := p.t.signInOptions()
+	if err != nil || o.tenant != pageClient || o.clientID != pageTenant || len(o.apiScopes) != 1 || o.apiScopes[0] != "api://x/ssh.login" {
+		t.Errorf("with settings: %+v, %v", o, err)
 	}
 }

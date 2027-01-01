@@ -11,7 +11,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"time"
 
@@ -719,38 +718,24 @@ func autoStart(settingsErr error, quiet bool) autoAction {
 var errNoSettings = errors.New("no sign-in settings yet")
 
 // signInOptions takes the tenant, app and API scope from the settings
-// (policy, the user's own, the installer's, the environment), falling
-// back to the last sign-in for any that are unset, and keeps the key where
-// it is.
+// (policy, the user's own, the installer's, the environment), and nowhere
+// else: the last sign-in's aren't used, so that Settings shows what's in use
+// and a new computer behaves the same. The key stays where it is.
 func (t *trayApp) signInOptions() (signInOptions, error) {
 	r, _ := settings.Load(t.g.dir)
-	tenant, clientID := r.Tenant, r.ClientID
-	var scopes []string
-	if r.APIScope != "" {
-		scopes = []string{r.APIScope}
+	if !r.Complete() {
+		return signInOptions{}, errNoSettings
 	}
+	tenant, clientID, scopes := r.Tenant, r.ClientID, []string{r.APIScope}
 	scheme := envOr("SHOOSSH_SCHEME", "shr")
 	hint := ""
 	if s, err := session.Load(t.g.sessionPath()); err == nil && s != nil {
 		hint = s.Username
-		if tenant == "" {
-			tenant = s.TenantID
-		}
-		if clientID == "" {
-			clientID = s.ClientID
-		}
-		// With no scope set, keep the ones asked for before, for the same app.
-		if len(scopes) == 0 && strings.EqualFold(s.TenantID, tenant) && strings.EqualFold(s.ClientID, clientID) {
-			scopes = s.APIScopes
-		}
 		if s.Scheme != "" {
 			scheme = s.Scheme
 		}
 	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return signInOptions{}, err
-	}
-	if tenant == "" || clientID == "" || len(scopes) == 0 {
-		return signInOptions{}, errNoSettings
 	}
 	sch, err := entra.ParseScheme(scheme)
 	if err != nil {

@@ -62,23 +62,18 @@ func TestExport(t *testing.T) {
 		t.Errorf("bad tenant:\n%s", page)
 	}
 
-	// Nothing set, but signed in before: the last sign-in's values.
+	// A last sign-in isn't a setting.
 	last := &session.Session{TenantID: pageTenant, ClientID: pageClient, APIScopes: []string{scope}}
 	if err := last.Save(filepath.Join(dir, "session.json")); err != nil {
 		t.Fatal(err)
 	}
-	want := settings.Settings{Tenant: pageTenant, ClientID: pageClient, APIScope: scope}
-	if f, page := export(t, u, url.Values{}); f != want {
-		t.Errorf("last sign-in: %+v\n%s", f, page)
-	}
-	// Another app: the last app's scope isn't its.
-	if f, page := export(t, u, url.Values{"client_id": {pageTenant}}); page == "" {
-		t.Errorf("another app got the last one's scope: %+v", f)
+	if f, page := export(t, u, url.Values{}); page == "" {
+		t.Errorf("exported the last sign-in: %+v", f)
 	}
 
 	// The form wins, saved or not, and exporting saves nothing.
 	form := url.Values{"tenant": {pageClient}, "client_id": {pageTenant}, "api_scope": {"api://x/ssh.login"}, "locked_requests": {"allow"}}
-	want = settings.Settings{Tenant: pageClient, ClientID: pageTenant, APIScope: "api://x/ssh.login", LockedRequests: "allow"}
+	want := settings.Settings{Tenant: pageClient, ClientID: pageTenant, APIScope: "api://x/ssh.login", LockedRequests: "allow"}
 	if f, page := export(t, u, form); f != want {
 		t.Errorf("typed: %+v\n%s", f, page)
 	}

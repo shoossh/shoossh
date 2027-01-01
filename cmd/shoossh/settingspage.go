@@ -170,12 +170,12 @@ func (p *settingsPage) serve(w http.ResponseWriter, r *http.Request, host, path 
 	p.touch()
 	p.mu.Unlock()
 
-	var user settings.Settings // what the form shows
+	user, _ := settings.ReadUser(p.t.g.dir)
 	view := settingsView{Action: path, About: p.about(), Favicon: template.URL(faviconURI())}
 	errs := map[string]string{}
 	switch r.Method {
 	case http.MethodGet:
-		user, view.Tab = p.t.startSettings(), p.t.startTab()
+		view.Tab = p.t.startTab()
 	case http.MethodPost:
 		if !sameOrigin(r, host) {
 			http.Error(w, "wrong origin", http.StatusForbidden)

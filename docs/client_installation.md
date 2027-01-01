@@ -195,7 +195,7 @@ It can also suggest `confirm_logins`, `privileged_requests` and `locked_requests
 
 In **Settings**, on the **Directory** tab, **Import…** (Windows) or **Import** (Linux) opens the file, or the person pastes its text into any of the three boxes. shoossh checks every value, fills the boxes in, and saves nothing until the person chooses **Save** or **Save and sign in**. Values set by your organisation's policy stay as they are. A misspelt name or a malformed ID is refused, with the reason, rather than half-used.
 
-To make one from a computer that's already set up, choose **Export…** (**Export** on Linux) on the **Directory** tab in Settings. It writes the values on the form, saved or not; where a box is empty, it uses what's in effect instead: your organisation's policy, the installer's or the environment's value, or else your last sign-in. Options left at their defaults aren't included.
+To make one from a computer that's already set up, choose **Export…** (**Export** on Linux) on the **Directory** tab in Settings. It writes the values on the form, saved or not; where a box is empty, it uses what's in effect instead: your organisation's policy, or the installer's or the environment's value. Options left at their defaults aren't included.
 
 The file holds no secrets: the IDs only say which tenant and app to sign in to, and anyone in your organisation could find them. It's safe to email.
 

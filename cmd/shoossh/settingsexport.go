@@ -15,9 +15,7 @@ const setupFileName = "shoossh.json"
 // exportSetup makes a setup file (see settings.ParseSetup) of the settings
 // in effect, to import on another computer. What the form holds, saved or
 // not, comes first; then the organisation's policy, the installer and the
-// environment; and for where to sign in, the last sign-in, which the tray
-// uses too when nothing else is set (see signInOptions). Options left at
-// shoossh's own defaults are left out. Without a tenant, client ID and API
+// environment. Options left at shoossh's own defaults are left out. Without a tenant, client ID and API
 // scope there's nothing useful to export. It returns the file, or a problem
 // to show, or errors by field.
 func (t *trayApp) exportSetup(get func(name string) string) (data []byte, problem string, errs map[string]string) {
@@ -38,7 +36,6 @@ func (t *trayApp) exportSetup(get func(name string) string) (data []byte, proble
 	fill(&s.ConfirmLogins, settings.ConfirmLogins)
 	fill(&s.PrivilegedRequests, settings.PrivilegedRequests)
 	fill(&s.LockedRequests, settings.LockedRequests)
-	t.fillFromLastSignIn(&s)
 	if s.Tenant == "" || s.ClientID == "" || s.APIScope == "" {
 		return nil, "Fill in the tenant ID, client ID and API scope first, then Export.", nil
 	}
@@ -47,8 +44,7 @@ func (t *trayApp) exportSetup(get func(name string) string) (data []byte, proble
 		return nil, "Couldn't export: " + err.Error(), nil
 	}
 	data = append(data, '\n')
-	// The other computer checks the file as it imports it: check it here
-	// first, as values from the last sign-in haven't been.
+	// Check it as the other computer will when it imports it.
 	if _, err := settings.ParseSetup(data); err != nil {
 		return nil, "Couldn't export: " + err.Error(), nil
 	}

@@ -3,8 +3,11 @@ shoossh (0.3.10) unstable; urgency=medium
   * Settings has two tabs: Directory, for the tenant ID, client ID and API
     scope, with Import and Export; and General, for the options. It opens on
     General once shoossh can sign in. Saving saves both.
-  * When nothing sets where to sign in, Settings shows the values shoossh is
-    using, from the last sign-in, instead of empty boxes.
+  * The tray signs in only with the tenant ID, client ID and API scope set
+    in Settings, by policy, the installer or the environment. It used to
+    fall back to the last sign-in's, so Settings could be empty while
+    sign-in worked. If nothing sets them, the tray asks for them once.
+  * Export no longer uses the last sign-in's values either.
 
  -- David Cureton <david.cureton@dcureton.com>  Fri, 01 Jan 2027 15:58:26 +1100
 
