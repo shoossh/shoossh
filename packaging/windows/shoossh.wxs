@@ -87,18 +87,24 @@
          window flashes up. -->
     <CustomAction Id="RegisterLinks" FileKey="ShoosshTrayExe" ExeCommand="ssh-links register" Return="ignore"/>
     <CustomAction Id="UnregisterLinks" FileKey="ShoosshTrayExe" ExeCommand="ssh-links off" Return="ignore"/>
+    <!-- Every action has its number here: wixl puts one placed with After too
+         late. Check the result with: msiinfo export <msi> InstallExecuteSequence -->
     <InstallExecuteSequence>
-      <Custom Action="KeepTenantId" After="AppSearch">NOT TENANT AND OLD_TENANT</Custom>
-      <Custom Action="KeepClientId" After="AppSearch">NOT CLIENT_ID AND OLD_CLIENT_ID</Custom>
-      <Custom Action="KeepApiScope" After="AppSearch">NOT API_SCOPE AND OLD_API_SCOPE</Custom>
+      <!-- After AppSearch (50), which finds the old values, and before
+           WriteRegistryValues (5000). -->
+      <Custom Action="KeepTenantId" Sequence="51">NOT TENANT AND OLD_TENANT</Custom>
+      <Custom Action="KeepClientId" Sequence="52">NOT CLIENT_ID AND OLD_CLIENT_ID</Custom>
+      <Custom Action="KeepApiScope" Sequence="53">NOT API_SCOPE AND OLD_API_SCOPE</Custom>
       <!-- After FindRelatedProducts (25), which sets WIX_UPGRADE_DETECTED,
            and before InstallValidate (1400) checks for files in use. -->
       <Custom Action="SetTaskkill" Sequence="1390">Installed OR WIX_UPGRADE_DETECTED</Custom>
       <Custom Action="StopTray" Sequence="1395">Installed OR WIX_UPGRADE_DETECTED</Custom>
       <!-- Before the files go; not when an upgrade removes the old version. -->
       <Custom Action="UnregisterLinks" Sequence="1396">REMOVE = "ALL" AND NOT UPGRADINGPRODUCTCODE</Custom>
-      <Custom Action="RegisterLinks" After="InstallFinalize">NOT REMOVE AND SSH_URL_HANDLER = "1"</Custom>
-      <Custom Action="StartTray" After="RegisterLinks">NOT REMOVE</Custom>
+      <!-- Last, and always after RemoveExistingProducts: removing the old
+           version runs its StopTray, which would stop the new tray too. -->
+      <Custom Action="RegisterLinks" Sequence="6700">NOT REMOVE AND SSH_URL_HANDLER = "1"</Custom>
+      <Custom Action="StartTray" Sequence="6710">NOT REMOVE</Custom>
     </InstallExecuteSequence>
   </Product>
 </Wix>

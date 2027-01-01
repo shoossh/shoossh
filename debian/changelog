@@ -1,3 +1,25 @@
+shoossh (0.4.3) unstable; urgency=medium
+
+  * Security: while privileged access is on, shoossh asks about requests
+    forwarded from a server, and any that confirm_logins asks about. Before,
+    a server the user forwarded their agent to could log in as root or
+    approve sudo elsewhere without a pop-up.
+  * Security: by default, shoossh also asks about requests from programs
+    that don't say whether they're forwarded: PuTTY, WinSCP and OpenSSH
+    before 8.9. Each login from these now asks. To go back, set "Ask before
+    each SSH login" to only forwarded requests. A setting already made, or
+    set by policy, is kept.
+  * Windows installer: the tray runs again after an upgrade. Removing the old
+    version stopped the new tray too.
+  * Windows installer: an upgrade keeps the tenant, client ID and API scope
+    given to an earlier install with msiexec, as documented. They were
+    emptied. Values chosen in Settings or set by policy weren't affected.
+  * Security: refuse requests whose account name has line breaks or other
+    characters that don't show, which a server could use to add words of its
+    own to the pop-up or the log. Comments of added keys are checked too.
+
+ -- David Cureton <david.cureton@dcureton.com>  Fri, 01 Jan 2027 22:38:11 +1100
+
 shoossh (0.4.1) unstable; urgency=medium
 
   * The verifier refuses to use /etc/shoossh/verifier.conf if anyone but

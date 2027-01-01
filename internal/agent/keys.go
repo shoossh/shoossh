@@ -93,8 +93,11 @@ func (k *addedKey) info() *AddedKeyInfo {
 // SHA256:...)".
 func (i *AddedKeyInfo) Describe() string {
 	name := i.Comment
-	if name == "" {
+	switch {
+	case name == "":
 		name = "a key with no comment"
+	case !showable(name): // it can come from a server, by ssh-add there
+		name = "a key whose comment can't be shown"
 	}
 	return fmt.Sprintf("%s (%s %s)", name, i.Type, i.Fingerprint)
 }

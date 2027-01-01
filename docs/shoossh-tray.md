@@ -124,8 +124,8 @@ When it asks depends on **Ask before each SSH login** in Settings:
 | Choice | Asks about |
 |---|---|
 | Never | nothing |
-| Only for requests forwarded from a server (the default) | logins a server you're connected to asks for through agent forwarding (`ssh -A`) |
-| For forwarded or unspecified requests | those, and logins from PuTTY, WinSCP and older ssh, which don't say whether they're forwarded |
+| Only for requests forwarded from a server | logins a server you're connected to asks for through agent forwarding (`ssh -A`) |
+| For forwarded or unspecified requests (the default) | those, and logins from PuTTY, WinSCP and older ssh, which don't say whether they're forwarded |
 | For every login | every login |
 
 ### Allowing a host for a while
@@ -173,9 +173,11 @@ It switches itself off when the time is up, when you sign out, or if your organi
 
 | Choice | Switched on | Switched off |
 |---|---|---|
-| Ask, unless privileged access is switched on (the default) | no pop-up | pop-up for each |
+| Ask, unless privileged access is switched on (the default) | no pop-up for your own logins; pop-up for requests from servers, such as sudo | pop-up for each |
 | Always ask | pop-up for each | pop-up for each |
 | Refuse them | refused | refused |
+
+Requests from servers ask even while it's switched on, so no server can use your rights without you knowing. So do any that **Ask before each SSH login** covers, such as logins from PuTTY. **Yes, for 1 hour** in the pop-up stops it asking for that server.
 
 With **Refuse them**, the Privileged access menu item is hidden, and `sudo` asks for your password as usual. Ordinary logins aren't affected by any of these; they follow **Ask before each SSH login**.
 

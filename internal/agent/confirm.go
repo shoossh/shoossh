@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/shoossh/shoossh/internal/sshcert"
 	"golang.org/x/crypto/ssh"
@@ -30,8 +31,8 @@ const (
 )
 
 // DefaultConfirmMode applies when the confirm_logins setting isn't set:
-// ask about requests forwarded from a server.
-const DefaultConfirmMode = ConfirmForwarded
+// ask about requests forwarded from a server, and those that may be.
+const DefaultConfirmMode = ConfirmForwardedOrUnspecified
 
 // ParseConfirmMode parses a value; "" gives ConfirmNone, the least strict,
 // for a flag that only ever makes the setting stricter.
@@ -54,8 +55,10 @@ type PrivilegedMode string
 const (
 	// PrivilegedAsk asks about every privileged request.
 	PrivilegedAsk PrivilegedMode = "ask"
-	// PrivilegedAskWhenOff asks only while privileged access isn't
-	// switched on.
+	// PrivilegedAskWhenOff asks while privileged access isn't switched on.
+	// While it is, it still asks about forwarded requests, and those the
+	// confirm mode asks about: it mustn't let a server the user forwards to
+	// use their rights unseen.
 	PrivilegedAskWhenOff PrivilegedMode = "ask-when-off"
 	// PrivilegedDeny refuses them, and doesn't offer the privileged
 	// certificate at all.
@@ -376,6 +379,12 @@ func (c *conn) sign(key ssh.PublicKey, data []byte, flags sshagent.SignatureFlag
 		}
 		return false
 	}
+	if r.Login && !showable(r.User) {
+		// It's the server's or a program's text, and goes in the pop-up and
+		// the log, where line breaks could pass for shoossh's own words.
+		ev.Refused, r.User = "the account name has characters that can't be shown", "(not shown)"
+		return nil, ErrDenied
+	}
 	added, err := c.Agent.signable(key)
 	if err != nil {
 		if errors.Is(err, ErrScreenLocked) || errors.Is(err, ErrHeld) {
@@ -417,8 +426,8 @@ func (c *conn) sign(key ssh.PublicKey, data []byte, flags sshagent.SignatureFlag
 		case privMode == PrivilegedDeny:
 			ev.Refused = "privileged requests are set to deny"
 			return nil, ErrDenied
-		case privMode == PrivilegedAskWhenOff && r.On:
-			// switched on: no need to ask
+		case privMode == PrivilegedAskWhenOff && r.On && !r.Forwarded && !needsConfirm(mode, *r):
+			// switched on, and not from a server: no need to ask
 		case hostAllowed():
 		case !c.canSign(key):
 			// nothing to sign with: don't ask for nothing
@@ -432,6 +441,12 @@ func (c *conn) sign(key ssh.PublicKey, data []byte, flags sshagent.SignatureFlag
 		return nil, ErrDenied
 	}
 	return c.Agent.signShoossh(key, data, flags)
+}
+
+// showable reports whether s is short and has only characters that show,
+// and plain spaces: no line breaks, controls, or marks that reorder text.
+func showable(s string) bool {
+	return len(s) <= 255 && strings.IndexFunc(s, func(r rune) bool { return !unicode.IsPrint(r) }) < 0
 }
 
 // canSign reports whether there's a current certificate to sign for key

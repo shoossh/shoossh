@@ -119,7 +119,7 @@ func TestConfirmChoices(t *testing.T) {
 		t.Errorf("choices = %+v", c)
 	}
 	c = confirmList.choices("all", "")
-	if c[0].Label != "Default: only for requests forwarded from a server" || !c[4].Selected || c[0].Selected {
+	if c[0].Label != "Default: for forwarded or unspecified requests (PuTTY, WinSCP, older ssh don't specify)" || !c[4].Selected || c[0].Selected {
 		t.Errorf("choices = %+v", c)
 	}
 }

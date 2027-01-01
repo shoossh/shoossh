@@ -226,6 +226,8 @@ shoossh privileged 1h
 shoossh privileged off
 ```
 
+While it's on, shoossh still asks about requests forwarded from a server, such as sudo there, so that no server can use your rights without you knowing. To stop it asking for a while, choose **Yes, for 1 hour** in the pop-up, which covers only that server. It also still asks about whatever **Ask before each SSH login** covers.
+
 Without the role, you won't see the menu item. **Privileged requests** in Settings can also make shoossh always ask (`ask`), or refuse them all (`deny`); the default is `ask-when-off`. Administrators can set it with the `PrivilegedRequests` policy value on Windows, or `privileged_requests` in `/etc/shoossh/client.json` on Linux.
 
 ## Confirming logins
@@ -233,8 +235,8 @@ Without the role, you won't see the menu item. **Privileged requests** in Settin
 shoossh can ask you with a pop-up before it signs each SSH login. Choose under **Ask before each SSH login** in Settings:
 
 - **Never.**
-- **Only for requests forwarded from a server**, the default. If you log in with agent forwarding (`ssh -A`), the server can ask your agent to sign logins to other servers. With this choice you see each one, and your own logins aren't interrupted. OpenSSH 8.9 and later say when a request is forwarded.
-- **For forwarded or unspecified requests.** PuTTY, WinSCP, OpenSSH before 8.9 (including Windows 10's built-in ssh) and some other SSH tools don't specify whether a request is forwarded. This choice asks about theirs too, so PuTTY users who forward their agent are covered, but each of their logins asks.
+- **Only for requests forwarded from a server.** If you log in with agent forwarding (`ssh -A`), the server can ask your agent to sign logins to other servers. With this choice you see each one, and your own logins aren't interrupted. OpenSSH 8.9 and later say when a request is forwarded.
+- **For forwarded or unspecified requests**, the default. PuTTY, WinSCP, OpenSSH before 8.9 (including Windows 10's built-in ssh) and some other SSH tools don't specify whether a request is forwarded. This choice asks about theirs too, as otherwise a server you forward your agent to from PuTTY could use it without you knowing. So each login from these tools asks. If you never forward your agent from them, you can choose the one above instead.
 - **For every login.**
 
 The pop-up names the account, and the server when your `~/.ssh/known_hosts` names it, or else its host key fingerprint. **No** is the default button, and no answer within 30 seconds counts as no. Tools that open many connections at once, such as WinSCP or Ansible, ask once per connection.

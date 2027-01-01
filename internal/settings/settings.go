@@ -65,7 +65,7 @@ const (
 	ConfirmUnspecified = "forwarded-or-unspecified"
 	ConfirmNone        = "none"
 	// ConfirmDefault applies when nothing sets confirm_logins.
-	ConfirmDefault = ConfirmForwarded
+	ConfirmDefault = ConfirmUnspecified
 	// PrivilegedRequests is the field's name, and its values.
 	PrivilegedRequests   = "privileged_requests"
 	PrivilegedAsk        = "ask"

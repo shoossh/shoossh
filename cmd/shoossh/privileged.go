@@ -27,7 +27,8 @@ func privilegedRole() string { return sshcert.PrivilegedRole }
 
 // privilege is whether privileged access is switched on, and until when.
 // While it is, privileged requests are signed without a pop-up, if the
-// privileged_requests setting is ask-when-off.
+// privileged_requests setting is ask-when-off, unless they come from a
+// server, or confirm_logins asks about them.
 type privilege struct {
 	mu    sync.Mutex
 	until time.Time
@@ -123,8 +124,10 @@ Privileged requests are logins a host allows only with the privileged
 certificate, such as root, and sudo without a password. The agent offers
 that certificate when your token holds the privileged role,
 access.privileged, and asks with a pop-up before each privileged
-request. While privileged access is on, it doesn't ask, unless the
-privileged_requests setting is "ask" (always ask) or "deny" (refuse).
+request. While privileged access is on, it doesn't ask about your own
+logins. It still asks about requests forwarded from a server, such as sudo
+there, and any that the confirm_logins setting asks about. The
+privileged_requests setting can be "ask" (always ask) or "deny" (refuse).
 
 It switches itself off when the time is up, or when you sign out. With no
 argument it shows whether it's on.`,
