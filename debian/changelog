@@ -1,3 +1,18 @@
+shoossh (0.3.8) unstable; urgency=medium
+
+  * While the computer's screen is locked, the agent lists no keys and
+    refuses every signature and PAM request, for keys added with ssh-add
+    too. This is on by default: set "While this computer is locked" in
+    Settings, or locked_requests (deny or allow), to change it. Open
+    sessions and the sign-in carry on.
+  * Administrators can set it with the LockedRequests policy value on
+    Windows, or locked_requests in /etc/shoossh/client.json.
+  * The lock is read from the session's state on Windows, where a
+    disconnected session counts as locked, and from systemd-logind on
+    Linux. If it can't be read, the computer counts as unlocked.
+
+ -- David Cureton <david.cureton@dcureton.com>  Fri, 01 Jan 2027 14:17:27 +1100
+
 shoossh (0.3.7) unstable; urgency=medium
 
   * SSH logins can be allowed on a server for 1 or 8 hours from the
