@@ -101,7 +101,7 @@ It has two tabs. It opens on **Directory** until shoossh is set up, and on **Gen
 
 **Directory**, which you can leave alone once it's set up:
 
-- **Directory (tenant) ID**, **Application (client) ID**, **API scope:** where to sign in. Leave a box empty to use the value shown in grey, which comes from the installer or the environment.
+- **Directory (tenant) ID**, **Application (client) ID**, **API scope:** where to sign in. Leave a box empty to use the value shown in grey, which comes from the installer or the environment. If nothing sets them, the boxes show the values from your last sign-in, which shoossh is using; **Save** keeps them.
 - **Import** and **Export:** read or write a setup file (see below).
 
 Values your organisation sets are shown but can't be changed. **Save** keeps your changes. **Save and sign in** also signs you in. If something isn't valid, it says what in red, under that box, and nothing is saved. At the bottom are the shoossh version and where your settings are kept.

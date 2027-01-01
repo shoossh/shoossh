@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/shoossh/shoossh/internal/session"
 	"github.com/shoossh/shoossh/internal/settings"
 )
 
@@ -355,4 +356,30 @@ func TestSettingsPageTabs(t *testing.T) {
 	form.Set("tenant", "contoso.com")
 	_, body = post(t, u, form, origin)
 	check("mistake on Directory", body, tabDirectory)
+}
+
+// With nothing set, the form shows what the tray uses: the last sign-in.
+func TestSettingsPageLastSignIn(t *testing.T) {
+	_, u, dir := newPage(t, "")
+	pu, _ := url.Parse(u)
+	scope := "api://" + pageClient + "/ssh.login"
+	last := &session.Session{TenantID: pageTenant, ClientID: pageClient, APIScopes: []string{scope}}
+	if err := last.Save(filepath.Join(dir, "session.json")); err != nil {
+		t.Fatal(err)
+	}
+	_, body := get(t, u)
+	for _, v := range []string{pageTenant, pageClient, scope} {
+		if !strings.Contains(body, `value="`+v+`"`) {
+			t.Errorf("%s isn't shown", v)
+		}
+	}
+	if s, _ := settings.ReadUser(dir); s != (settings.Settings{}) {
+		t.Errorf("opening the page saved %+v", s)
+	}
+	// Saved settings win, and another app doesn't get the last one's scope.
+	post(t, u, url.Values{"client_id": {pageTenant}, "action": {"save"}}, "http://"+pu.Host)
+	_, body = get(t, u)
+	if strings.Contains(body, scope) || strings.Contains(body, `value="`+pageClient+`"`) {
+		t.Errorf("last sign-in shown over the saved app:\n%s", body)
+	}
 }

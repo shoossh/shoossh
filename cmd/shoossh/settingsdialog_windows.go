@@ -316,9 +316,8 @@ func (d *settingsDialog) run(ready chan<- error) {
 		d.mu.Unlock()
 	}()
 
-	user, _ := settings.ReadUser(d.t.g.dir)
 	d.tab = d.t.startTab()
-	d.build(hwnd, user, nil, "")
+	d.build(hwnd, d.t.startSettings(), nil, "")
 	d.center(hwnd)
 	procShowWindow.Call(uintptr(hwnd), swShow)
 	forceForeground(uintptr(hwnd))

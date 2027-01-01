@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/shoossh/shoossh/internal/session"
 	"github.com/shoossh/shoossh/internal/settings"
 )
 
@@ -36,6 +37,46 @@ func (t *trayApp) startTab() string {
 		return tabDirectory
 	}
 	return tabGeneral
+}
+
+// startSettings is what the form holds when it opens: the user's own
+// settings, and where nothing sets where to sign in, the last sign-in's
+// values, as those are in use. Saving the form then keeps them.
+func (t *trayApp) startSettings() settings.Settings {
+	user, _ := settings.ReadUser(t.g.dir)
+	resolved, _ := settings.Load(t.g.dir)
+	s := settings.Settings{Tenant: resolved.Tenant, ClientID: resolved.ClientID, APIScope: resolved.APIScope}
+	t.fillFromLastSignIn(&s)
+	if resolved.Tenant == "" {
+		user.Tenant = s.Tenant
+	}
+	if resolved.ClientID == "" {
+		user.ClientID = s.ClientID
+	}
+	if resolved.APIScope == "" {
+		user.APIScope = s.APIScope
+	}
+	return user
+}
+
+// fillFromLastSignIn fills in what s lacks of where to sign in from the
+// last sign-in, which the tray falls back to (see signInOptions).
+func (t *trayApp) fillFromLastSignIn(s *settings.Settings) {
+	last, err := session.Load(t.g.sessionPath())
+	if err != nil || last == nil {
+		return
+	}
+	if s.Tenant == "" {
+		s.Tenant = last.TenantID
+	}
+	if s.ClientID == "" {
+		s.ClientID = last.ClientID
+	}
+	// The last scope belongs to the last app.
+	if s.APIScope == "" && len(last.APIScopes) > 0 &&
+		strings.EqualFold(s.Tenant, last.TenantID) && strings.EqualFold(s.ClientID, last.ClientID) {
+		s.APIScope = last.APIScopes[0]
+	}
 }
 
 // showTab is the tab to show after an action on current: that one, unless

@@ -4,9 +4,7 @@ package main
 
 import (
 	"encoding/json"
-	"strings"
 
-	"github.com/shoossh/shoossh/internal/session"
 	"github.com/shoossh/shoossh/internal/settings"
 )
 
@@ -40,19 +38,7 @@ func (t *trayApp) exportSetup(get func(name string) string) (data []byte, proble
 	fill(&s.ConfirmLogins, settings.ConfirmLogins)
 	fill(&s.PrivilegedRequests, settings.PrivilegedRequests)
 	fill(&s.LockedRequests, settings.LockedRequests)
-	if last, err := session.Load(t.g.sessionPath()); err == nil && last != nil {
-		if s.Tenant == "" {
-			s.Tenant = last.TenantID
-		}
-		if s.ClientID == "" {
-			s.ClientID = last.ClientID
-		}
-		// The last scope belongs to the last app.
-		if s.APIScope == "" && len(last.APIScopes) > 0 &&
-			strings.EqualFold(s.Tenant, last.TenantID) && strings.EqualFold(s.ClientID, last.ClientID) {
-			s.APIScope = last.APIScopes[0]
-		}
-	}
+	t.fillFromLastSignIn(&s)
 	if s.Tenant == "" || s.ClientID == "" || s.APIScope == "" {
 		return nil, "Fill in the tenant ID, client ID and API scope first, then Export.", nil
 	}

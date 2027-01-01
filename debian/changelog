@@ -3,6 +3,8 @@ shoossh (0.3.10) unstable; urgency=medium
   * Settings has two tabs: Directory, for the tenant ID, client ID and API
     scope, with Import and Export; and General, for the options. It opens on
     General once shoossh can sign in. Saving saves both.
+  * When nothing sets where to sign in, Settings shows the values shoossh is
+    using, from the last sign-in, instead of empty boxes.
 
  -- David Cureton <david.cureton@dcureton.com>  Fri, 01 Jan 2027 15:58:26 +1100
 
