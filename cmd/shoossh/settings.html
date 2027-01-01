@@ -1,3 +1,17 @@
+{{define "field"}}
+    <label for="{{.Name}}">{{.Label}}</label>
+    {{if .Choices}}
+    <select id="{{.Name}}" name="{{.Name}}" {{if .Locked}}disabled{{end}}>
+      {{range .Choices}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
+      {{end}}
+    </select>
+    {{else}}
+    <input id="{{.Name}}" name="{{.Name}}" value="{{.Value}}" placeholder="{{.Placeholder}}"
+      autocomplete="off" spellcheck="false" {{if .Locked}}readonly{{end}}>
+    {{end}}
+    {{if .Error}}<p class="hint error">{{.Error}}</p>{{end}}
+    <p class="hint">{{.Hint}}</p>
+{{end -}}
 <!doctype html>
 <html lang="en">
 <head>
@@ -27,6 +41,19 @@
           background:var(--bg); border:1px solid var(--line); border-radius:10px; }
   input:focus, select:focus { outline:2px solid var(--accent); outline-offset:1px; }
   input[readonly], select:disabled { color:var(--muted); }
+  /* Tabs without a script, which the page's policy doesn't allow: the
+     radio buttons say which is shown, and are sent with the form. Arrow
+     keys switch between them. */
+  input.tab { position:absolute; width:1px; height:1px; margin:0; padding:0; opacity:0; }
+  .tabs { display:flex; gap:4px; border-bottom:1px solid var(--line); }
+  .tabs label { margin:0 0 -1px; padding:8px 16px; cursor:pointer; color:var(--muted);
+                border-bottom:3px solid transparent; }
+  .tabs label:hover { color:var(--ink); }
+  #tab-general:checked ~ .tabs [for=tab-general],
+  #tab-directory:checked ~ .tabs [for=tab-directory] { color:var(--ink); border-bottom-color:var(--accent); }
+  #tab-general:focus-visible ~ .tabs [for=tab-general],
+  #tab-directory:focus-visible ~ .tabs [for=tab-directory] { outline:2px solid var(--accent); outline-offset:-2px; border-radius:8px; }
+  #tab-general:checked ~ .directory, #tab-directory:checked ~ .general { display:none; }
   .about { display:grid; grid-template-columns:max-content 1fr; gap:4px 16px; margin:24px 4px 0;
            font-size:.8125rem; color:var(--muted); }
   .about dt { font-weight:600; }
@@ -51,37 +78,38 @@
 <body>
 <main>
   <h1>shoossh settings</h1>
-  <p class="lead">Where to sign in. You choose the account on each SSH host with <code>ssh account@host</code>.</p>
+  <p class="lead">You choose the account on each SSH host with <code>ssh account@host</code>.</p>
   {{if .Saved}}<p class="banner good" role="status">{{.Saved}}</p>{{end}}
   {{range .Problems}}<p class="banner bad" role="alert">{{.}}</p>{{end}}
   {{if .Done}}
   <p>You can close this page.</p>
   {{else}}
   <form method="post" action="{{.Action}}" enctype="multipart/form-data">
-    {{range .Fields}}
-    <label for="{{.Name}}">{{.Label}}</label>
-    {{if .Choices}}
-    <select id="{{.Name}}" name="{{.Name}}" {{if .Locked}}disabled{{end}}>
-      {{range .Choices}}<option value="{{.Value}}"{{if .Selected}} selected{{end}}>{{.Label}}</option>
-      {{end}}
-    </select>
-    {{else}}
-    <input id="{{.Name}}" name="{{.Name}}" value="{{.Value}}" placeholder="{{.Placeholder}}"
-      autocomplete="off" spellcheck="false" {{if .Locked}}readonly{{end}}>
-    {{end}}
-    {{if .Error}}<p class="hint error">{{.Error}}</p>{{end}}
-    <p class="hint">{{.Hint}}</p>
-    {{end}}
+    <input class="tab" type="radio" id="tab-general" name="tab" value="general" autocomplete="off"{{if eq .Tab "general"}} checked{{end}}>
+    <input class="tab" type="radio" id="tab-directory" name="tab" value="directory" autocomplete="off"{{if eq .Tab "directory"}} checked{{end}}>
+    <div class="tabs">
+      <label for="tab-general">General</label>
+      <label for="tab-directory">Directory</label>
+    </div>
+    <div class="general">
+      {{range .Fields}}{{if eq .Tab "general"}}{{template "field" .}}{{end}}{{end}}
+    </div>
+    <div class="directory">
+      <p class="hint">Where to sign in. Once this is set up, you can leave it alone.</p>
+      {{range .Fields}}{{if eq .Tab "directory"}}{{template "field" .}}{{end}}{{end}}
+    </div>
     <div class="buttons">
       <button class="primary" name="action" value="save-sign-in">Save and sign in</button>
       <button name="action" value="save">Save</button>
     </div>
+    <div class="directory">
     <label for="setup">Setup file</label>
     <input id="setup" name="setup" type="file" accept=".json,application/json,text/plain">
     <p class="hint"><b>Import</b> fills in the boxes above from a file your administrator gave you, or one you exported; check them, then save. You can also paste the file's text into any of the three boxes. <b>Export</b> downloads these settings as <code>shoossh.json</code>, to import on another computer. It holds no passwords or keys.</p>
     <div class="buttons">
       <button name="action" value="import">Import</button>
       <button name="action" value="export">Export</button>
+    </div>
     </div>
   </form>
   {{end}}

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -12,8 +13,50 @@ import (
 // The Settings form's fields and checks, shared by the web page (Linux)
 // and the Windows dialog, so both show and save settings the same way.
 
+// The form's tabs. Where to sign in is set once and then left alone, so
+// it's kept apart from the options.
+const (
+	tabGeneral   = "general"
+	tabDirectory = "directory"
+)
+
+// fieldTab is the tab a field is on.
+func fieldTab(name string) string {
+	switch name {
+	case settings.Tenant, settings.ClientID, settings.APIScope:
+		return tabDirectory
+	}
+	return tabGeneral
+}
+
+// startTab is the tab Settings opens on: General, unless there isn't enough
+// to sign in with yet.
+func (t *trayApp) startTab() string {
+	if _, err := t.signInOptions(); errors.Is(err, errNoSettings) {
+		return tabDirectory
+	}
+	return tabGeneral
+}
+
+// showTab is the tab to show after an action on current: that one, unless
+// the only mistakes are on the other.
+func showTab(current string, errs map[string]string) string {
+	if current != tabDirectory {
+		current = tabGeneral
+	}
+	other := current
+	for name := range errs {
+		if fieldTab(name) == current {
+			return current
+		}
+		other = fieldTab(name)
+	}
+	return other
+}
+
 type settingsField struct {
 	Name, Label, Value, Placeholder, Hint, Error string
+	Tab                                          string
 	Locked                                       bool
 	// Choices makes the field a drop-down list instead of a text box.
 	Choices []settingsChoice
@@ -86,7 +129,7 @@ const lockedHint = "Refusing stops programs in the background from logging in as
 // what they typed), errs any errors to show beside fields.
 func settingsFields(user settings.Settings, resolved settings.Resolved, errs map[string]string) []settingsField {
 	field := func(name, label, own, hint string) settingsField {
-		f := settingsField{Name: name, Label: label, Value: own, Hint: hint, Error: errs[name]}
+		f := settingsField{Name: name, Tab: fieldTab(name), Label: label, Value: own, Hint: hint, Error: errs[name]}
 		value := resolvedValue(resolved, name)
 		switch from := resolved.From[name]; {
 		case resolved.Locked(name):

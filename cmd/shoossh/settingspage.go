@@ -120,6 +120,7 @@ type settingsView struct {
 	// template.URL.
 	Favicon  template.URL
 	Fields   []settingsField
+	Tab      string // the one shown: tabGeneral or tabDirectory
 	Saved    string
 	Problems []string
 	Done     bool
@@ -174,6 +175,7 @@ func (p *settingsPage) serve(w http.ResponseWriter, r *http.Request, host, path 
 	errs := map[string]string{}
 	switch r.Method {
 	case http.MethodGet:
+		view.Tab = p.t.startTab()
 	case http.MethodPost:
 		if !sameOrigin(r, host) {
 			http.Error(w, "wrong origin", http.StatusForbidden)
@@ -192,7 +194,7 @@ func (p *settingsPage) serve(w http.ResponseWriter, r *http.Request, host, path 
 		}
 		if filled, msg, problem, ok := p.importSetup(r); ok {
 			// Filled in from a setup file, not saved: the person checks first.
-			user, view.Saved = filled, msg
+			user, view.Saved, view.Tab = filled, msg, tabDirectory
 			if problem != "" {
 				view.Problems = append(view.Problems, problem)
 			}
@@ -210,7 +212,7 @@ func (p *settingsPage) serve(w http.ResponseWriter, r *http.Request, host, path 
 			}
 			user, errs = formSettings(r.PostForm.Get), bad
 			if problem != "" {
-				view.Problems = append(view.Problems, problem)
+				view.Problems, view.Tab = append(view.Problems, problem), tabDirectory
 			}
 			break
 		}
@@ -236,6 +238,9 @@ func (p *settingsPage) serve(w http.ResponseWriter, r *http.Request, host, path 
 		view.Problems = append(view.Problems, w.Error())
 	}
 	view.Fields = settingsFields(user, resolved, errs)
+	if view.Tab == "" {
+		view.Tab = showTab(r.PostForm.Get("tab"), errs)
+	}
 	h.Set("Content-Type", "text/html; charset=utf-8")
 	if err := settingsTemplate.Execute(w, view); err != nil {
 		p.t.logger.Printf("settings: %v", err)

@@ -91,14 +91,22 @@ ssh-add -D                         # remove all you added
 
 On Windows, Settings is a window. On Linux it opens as a page in your browser.
 
-- **Directory (tenant) ID**, **Application (client) ID**, **API scope:** where to sign in. Leave a box empty to use the value shown in grey, which comes from the installer or the environment.
+It has two tabs. It opens on **Directory** until shoossh is set up, and on **General** after that.
+
+**General:**
+
 - **Ask before each SSH login:** when shoossh should ask you before it lets a login go ahead (see the next section).
 - **Privileged requests:** what to do with privileged requests (see [Privileged access](#privileged-access)).
 - **While this computer is locked:** by default shoossh refuses every login and hides its keys until you unlock. Choose **Carry on as usual** if something must log in while you're away.
 
+**Directory**, which you can leave alone once it's set up:
+
+- **Directory (tenant) ID**, **Application (client) ID**, **API scope:** where to sign in. Leave a box empty to use the value shown in grey, which comes from the installer or the environment.
+- **Import** and **Export:** read or write a setup file (see below).
+
 Values your organisation sets are shown but can't be changed. **Save** keeps your changes. **Save and sign in** also signs you in. If something isn't valid, it says what in red, under that box, and nothing is saved. At the bottom are the shoossh version and where your settings are kept.
 
-**Setting up another computer:** choose **Export…** (**Export** on Linux) to save these settings as a small file, `shoossh.json`. Copy it to the other computer, and choose **Import…** in Settings there. It holds no passwords or keys: you sign in on the other computer as usual, and it makes its own key.
+**Setting up another computer:** on the **Directory** tab, choose **Export…** (**Export** on Linux) to save these settings as a small file, `shoossh.json`. Copy it to the other computer, and choose **Import…** on the same tab there. It holds no passwords or keys: you sign in on the other computer as usual, and it makes its own key.
 
 ## Being asked before a login
 

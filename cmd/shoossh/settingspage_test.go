@@ -301,3 +301,58 @@ func TestSettingsPageLocked(t *testing.T) {
 		t.Errorf("saved %q", r.LockedRequests)
 	}
 }
+
+// Where to sign in has a tab of its own, shown first only until it's set.
+func TestSettingsPageTabs(t *testing.T) {
+	_, u, dir := newPage(t, "")
+	pu, _ := url.Parse(u)
+	origin := "http://" + pu.Host
+	shown := func(body string) string {
+		t.Helper()
+		general := strings.Contains(body, `value="general" autocomplete="off" checked>`)
+		directory := strings.Contains(body, `value="directory" autocomplete="off" checked>`)
+		if general == directory {
+			t.Fatalf("general %v, directory %v:\n%s", general, directory, body)
+		}
+		if general {
+			return tabGeneral
+		}
+		return tabDirectory
+	}
+	check := func(what, body, want string) {
+		t.Helper()
+		if got := shown(body); got != want {
+			t.Errorf("%s: shows %s", what, got)
+		}
+	}
+	_, body := get(t, u)
+	check("nothing set up", body, tabDirectory)
+	for _, n := range append([]string{settings.ConfirmLogins, settings.PrivilegedRequests, settings.LockedRequests}, textFields...) {
+		if strings.Count(body, `name="`+n+`"`) != 1 {
+			t.Errorf("%s isn't on the form once", n)
+		}
+	}
+	// Enter presses the first button: it must be Save and sign in.
+	if i := strings.Index(body, "<button"); !strings.HasPrefix(body[i:], `<button class="primary" name="action" value="save-sign-in">`) {
+		t.Error("Save and sign in isn't the first button")
+	}
+
+	form := url.Values{"tenant": {pageTenant}, "client_id": {pageClient}, "api_scope": {"api://x/ssh.login"}, "action": {"save"}, "tab": {"directory"}}
+	_, body = post(t, u, form, origin)
+	check("saved on Directory", body, tabDirectory)
+	_, body = get(t, u)
+	check("set up", body, tabGeneral)
+
+	// Saving on General keeps what's on the other tab, and stays there.
+	form.Set("tab", "general")
+	form.Set("locked_requests", "allow")
+	_, body = post(t, u, form, origin)
+	check("saved on General", body, tabGeneral)
+	if s, _ := settings.ReadUser(dir); s.Tenant != pageTenant || s.LockedRequests != "allow" {
+		t.Errorf("saved %+v", s)
+	}
+	// A mistake is shown, whichever tab it's on.
+	form.Set("tenant", "contoso.com")
+	_, body = post(t, u, form, origin)
+	check("mistake on Directory", body, tabDirectory)
+}

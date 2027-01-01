@@ -59,7 +59,9 @@ var (
 	procSetTextColor        = gdi32.NewProc("SetTextColor")
 	procSetBkColor          = gdi32.NewProc("SetBkColor")
 
-	procCreateActCtxW    = kernel32.NewProc("CreateActCtxW")
+	procCreateActCtxW        = kernel32.NewProc("CreateActCtxW")
+	procInitCommonControlsEx = windows.NewLazySystemDLL("comctl32.dll").NewProc("InitCommonControlsEx")
+
 	procActivateActCtx   = kernel32.NewProc("ActivateActCtx")
 	procGetModuleHandleW = kernel32.NewProc("GetModuleHandleW")
 )
@@ -93,6 +95,13 @@ const (
 	cbAddString            = 0x0143
 	cbGetCurSel            = 0x0147
 	cbSetCurSel            = 0x014E
+	wmNotify               = 0x004E
+	tcmGetCurSel           = 0x130B
+	tcmSetCurSel           = 0x130C
+	tcmInsertItemW         = 0x133E
+	tcifText               = 0x0001
+	iccTabClasses          = 0x0008
+	swHide                 = 0
 	swShow                 = 5
 	swpNoZOrder            = 0x0004
 	dtCalcRect             = 0x0400
@@ -109,6 +118,7 @@ const (
 	idOK     = 1
 	idCancel = 2
 	idSave   = 100
+	idTabs   = 103
 	idField  = 1000 // + the field's index
 
 	// dpiAwarenessSystemAware is DPI_AWARENESS_CONTEXT_SYSTEM_AWARE: the
@@ -172,6 +182,17 @@ type actCtxW struct {
 	Module                windows.Handle
 }
 
+// tcItemW is TCITEMW, one tab.
+type tcItemW struct {
+	Mask, State, StateMask uint32
+	Text                   *uint16
+	TextMax, Image         int32
+	Param                  uintptr
+}
+
+// dialogTabs are the window's tabs, in order.
+var dialogTabs = []struct{ name, label string }{{tabGeneral, "General"}, {tabDirectory, "Directory"}}
+
 // commonControlsManifest asks for version 6 of the common controls, which
 // draw in the current Windows style. The program has no manifest of its
 // own, so the dialog's thread activates this one before making controls.
@@ -200,6 +221,11 @@ type settingsDialog struct {
 	font     uintptr
 	bold     uintptr
 	dpi      int32
+	// tab is the tab shown, tabs the tab control, and onTab the controls on
+	// each tab: all exist at once, so what's typed on one isn't lost.
+	tab   string
+	tabs  windows.HWND
+	onTab map[string][]windows.HWND
 	// statusProblem shows build's status line in red.
 	statusProblem bool
 	// building is set while build makes the controls: a box given its
@@ -253,6 +279,8 @@ func (d *settingsDialog) run(ready chan<- error) {
 		procSetThreadDpiAwarenessContext.Call(dpiAwarenessSystemAware)
 	}
 	activateModernControls()
+	icc := [2]uint32{8, iccTabClasses} // INITCOMMONCONTROLSEX
+	procInitCommonControlsEx.Call(uintptr(unsafe.Pointer(&icc)))
 
 	classOnce.Do(func() { classErr = registerDialogClass() })
 	if classErr != nil {
@@ -289,6 +317,7 @@ func (d *settingsDialog) run(ready chan<- error) {
 	}()
 
 	user, _ := settings.ReadUser(d.t.g.dir)
+	d.tab = d.t.startTab()
 	d.build(hwnd, user, nil, "")
 	d.center(hwnd)
 	procShowWindow.Call(uintptr(hwnd), swShow)
@@ -387,6 +416,7 @@ const (
 	dlgSmallW  = 80  // the other buttons
 	dlgButtonH = 28
 	dlgEditH   = 26
+	dlgTabH    = 26
 )
 
 // build (re)makes the window's contents: user is what to show in the
@@ -416,13 +446,33 @@ func (d *settingsDialog) build(hwnd windows.HWND, user settings.Settings, errs m
 		}
 		y += h
 	}
-	text("Where to sign in. You choose the account on each SSH host with ssh account@host.", d.font, "")
-	y += d.scale(dlgSpace)
 	for _, w := range warnings {
 		text(w.Error(), d.font, "error")
 		y += d.scale(dlgGap)
 	}
-	for i, f := range d.fields {
+	d.tab = showTab(d.tab, errs)
+	d.tabs = d.child(hwnd, "SysTabControl32", "", wsTabStop, 0, x, y, w, d.scale(dlgTabH), idTabs, d.font)
+	for i, t := range dialogTabs {
+		label, _ := windows.UTF16PtrFromString(t.label)
+		item := tcItemW{Mask: tcifText, Text: label}
+		procSendMessageW.Call(uintptr(d.tabs), tcmInsertItemW, uintptr(i), uintptr(unsafe.Pointer(&item)))
+		if t.name == d.tab {
+			procSendMessageW.Call(uintptr(d.tabs), tcmSetCurSel, uintptr(i), 0)
+		}
+	}
+	y += d.scale(dlgTabH) + d.scale(dlgSpace)
+	// Each tab's controls start below the tabs; the buttons go below the
+	// taller, so they don't move when the tab changes.
+	d.onTab = map[string][]windows.HWND{}
+	top, bottom := y, y
+	onTab := func(tab string, make func()) {
+		from := len(d.children)
+		make()
+		d.onTab[tab] = append(d.onTab[tab], d.children[from:]...)
+		bottom = max(bottom, y)
+	}
+	d.controls = make([]windows.HWND, len(d.fields))
+	addField := func(i int, f settingsField) {
 		text(f.Label, d.bold, "")
 		y += d.scale(dlgGap)
 		id := uintptr(idField + i)
@@ -455,7 +505,7 @@ func (d *settingsDialog) build(hwnd windows.HWND, user settings.Settings, errs m
 				procSendMessageW.Call(uintptr(c), emSetCueBanner, 1, uintptr(unsafe.Pointer(s)))
 			}
 		}
-		d.controls = append(d.controls, c)
+		d.controls[i] = c
 		y += d.scale(dlgEditH) + d.scale(dlgGap)
 		if f.Error != "" {
 			text(f.Error, d.font, "error")
@@ -463,6 +513,21 @@ func (d *settingsDialog) build(hwnd windows.HWND, user settings.Settings, errs m
 		text(f.Hint, d.font, "grey")
 		y += d.scale(dlgSpace)
 	}
+	for _, t := range dialogTabs {
+		y = top
+		onTab(t.name, func() {
+			if t.name == tabDirectory {
+				text("Where to sign in. Once this is set up, you can leave it alone.", d.font, "")
+				y += d.scale(dlgSpace)
+			}
+			for i, f := range d.fields {
+				if f.Tab == t.name {
+					addField(i, f)
+				}
+			}
+		})
+	}
+	y = bottom
 	if status != "" {
 		kind := ""
 		if d.statusProblem {
@@ -471,18 +536,22 @@ func (d *settingsDialog) build(hwnd windows.HWND, user settings.Settings, errs m
 		text(status, d.bold, kind)
 		y += d.scale(dlgSpace)
 	}
-	// Buttons: Import… and Export… on the left; on the right Save and sign
+	// Buttons: Import… and Export… on the left, with the Directory tab; on the right Save and sign
 	// in (the default), Save, Close.
 	bw, sw, bh, gap := d.scale(dlgButtonW), d.scale(dlgSmallW), d.scale(dlgButtonH), d.scale(8)
 	bx := x + w - bw - 2*sw - 2*gap
-	d.child(hwnd, "BUTTON", "Import…", wsTabStop, 0, x, y, sw, bh, idImport, d.font)
-	d.child(hwnd, "BUTTON", "Export…", wsTabStop, 0, x+sw+gap, y, sw, bh, idExport, d.font)
+	onTab(tabDirectory, func() {
+		d.child(hwnd, "BUTTON", "Import…", wsTabStop, 0, x, y, sw, bh, idImport, d.font)
+		d.child(hwnd, "BUTTON", "Export…", wsTabStop, 0, x+sw+gap, y, sw, bh, idExport, d.font)
+	})
 	d.child(hwnd, "BUTTON", "Save and sign in", wsTabStop|bsDefPushButton, 0, bx, y, bw, bh, idOK, d.font)
 	d.child(hwnd, "BUTTON", "Save", wsTabStop, 0, bx+bw+gap, y, sw, bh, idSave, d.font)
 	d.child(hwnd, "BUTTON", "Close", wsTabStop, 0, bx+bw+sw+2*gap, y, sw, bh, idCancel, d.font)
 	y += bh + d.scale(dlgSpace)
 	text("shoossh "+currentBuild().short()+" · settings in "+filepath.Join(d.t.g.dir, settings.FileName), d.font, "grey")
 	y += d.scale(dlgMargin)
+
+	d.showTabControls()
 
 	// Fit the window to the contents.
 	r := windows.Rect{Right: x + w + d.scale(dlgMargin), Bottom: y}
@@ -491,11 +560,34 @@ func (d *settingsDialog) build(hwnd windows.HWND, user settings.Settings, errs m
 
 	// Focus the first box with a mistake, or the first that can be changed.
 	for i, f := range d.fields {
-		if f.Error != "" || (errs == nil && !f.Locked) {
+		if f.Tab == d.tab && (f.Error != "" || (len(errs) == 0 && !f.Locked)) {
 			procSetFocus.Call(uintptr(d.controls[i]))
 			break
 		}
 	}
+}
+
+// showTabControls shows the current tab's controls and hides the other's.
+func (d *settingsDialog) showTabControls() {
+	for tab, controls := range d.onTab {
+		show := uintptr(swHide)
+		if tab == d.tab {
+			show = swShow
+		}
+		for _, c := range controls {
+			procShowWindow.Call(uintptr(c), show)
+		}
+	}
+}
+
+// tabChanged follows the tab control, if another tab was chosen.
+func (d *settingsDialog) tabChanged() {
+	i, _, _ := procSendMessageW.Call(uintptr(d.tabs), tcmGetCurSel, 0, 0)
+	if int(i) < 0 || int(i) >= len(dialogTabs) || dialogTabs[i].name == d.tab {
+		return
+	}
+	d.tab = dialogTabs[i].name
+	d.showTabControls()
 }
 
 func (d *settingsDialog) child(parent windows.HWND, class, text string, style uintptr, exStyle uintptr, x, y, w, h int32, id uintptr, font uintptr) windows.HWND {
@@ -612,6 +704,10 @@ func dialogProc(hwnd windows.HWND, msg uint32, wparam, lparam uintptr) uintptr {
 			if d.fields[i].Choices == nil && settings.LooksLikeSetup(d.value(i)) {
 				procPostMessageW.Call(uintptr(hwnd), wmPasteFill, uintptr(i), 0)
 			}
+		}
+	case wmNotify:
+		if wparam == idTabs && !d.building {
+			d.tabChanged()
 		}
 	case wmPasteFill:
 		d.pasted(hwnd, int(wparam))
