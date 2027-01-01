@@ -76,11 +76,12 @@
       <button class="primary" name="action" value="save-sign-in">Save and sign in</button>
       <button name="action" value="save">Save</button>
     </div>
-    <label for="setup">Setup file from your administrator</label>
+    <label for="setup">Setup file</label>
     <input id="setup" name="setup" type="file" accept=".json,application/json,text/plain">
-    <p class="hint">Fills in the boxes above from the file; check them, then save. You can also paste the file's text into any of the three boxes.</p>
+    <p class="hint"><b>Import</b> fills in the boxes above from a file your administrator gave you, or one you exported; check them, then save. You can also paste the file's text into any of the three boxes. <b>Export</b> downloads these settings as <code>shoossh.json</code>, to import on another computer. It holds no passwords or keys.</p>
     <div class="buttons">
       <button name="action" value="import">Import</button>
+      <button name="action" value="export">Export</button>
     </div>
   </form>
   {{end}}

@@ -198,6 +198,22 @@ func (p *settingsPage) serve(w http.ResponseWriter, r *http.Request, host, path 
 			}
 			break
 		}
+		if r.PostForm.Get("action") == "export" {
+			data, problem, bad := p.t.exportSetup(r.PostForm.Get)
+			if data != nil {
+				h.Set("Content-Type", "application/json")
+				h.Set("Content-Disposition", `attachment; filename="`+setupFileName+`"`)
+				if _, err := w.Write(data); err != nil {
+					p.t.logger.Printf("settings: export: %v", err)
+				}
+				return
+			}
+			user, errs = formSettings(r.PostForm.Get), bad
+			if problem != "" {
+				view.Problems = append(view.Problems, problem)
+			}
+			break
+		}
 		user, errs = p.save(r)
 		if len(errs) == 0 {
 			view.Saved = "Saved."

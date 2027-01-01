@@ -4,6 +4,15 @@ shoossh (0.3.9) unstable; urgency=medium
     requested while the computer is locked. ssh gives up when it's offered
     no keys, so until now such a login left no line of its own. The tray's
     own checks aren't logged.
+  * Settings can export a setup file, shoossh.json, to import on another
+    computer: where to sign in, from the form or else the last sign-in, and
+    any options that aren't at their defaults.
+  * On Linux, only one tray runs at a time, as on Windows: starting it
+    again says it's already running.
+  * On Linux, the tray says so when the desktop can't show its icon, and on
+    GNOME how to install or switch on the AppIndicator extension, which the
+    package now suggests.
+  * shoossh is in the desktop's applications list.
 
  -- David Cureton <david.cureton@dcureton.com>  Fri, 01 Jan 2027 14:27:49 +1100
 

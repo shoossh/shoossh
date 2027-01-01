@@ -28,7 +28,3 @@ func pointSSHAtAgent(*log.Logger, string) {}
 
 // newSettingsUI: Linux uses the Settings page in the browser.
 func newSettingsUI(t *trayApp) settingsUI { return &settingsPage{t: t} }
-
-// singleInstance: a Linux desktop session starts the tray once, from its
-// autostart entry.
-func singleInstance() (release func(), first bool) { return func() {}, true }

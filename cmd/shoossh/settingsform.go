@@ -134,6 +134,24 @@ func settingsFields(user settings.Settings, resolved settings.Resolved, errs map
 // with the errors by field.
 func (t *trayApp) saveSettings(get func(name string) string) (settings.Settings, map[string]string) {
 	resolved, _ := settings.Load(t.g.dir)
+	s, errs := checkForm(get, resolved)
+	typed := formSettings(get)
+	if len(errs) > 0 {
+		return typed, errs
+	}
+	if err := settings.SaveUser(t.g.dir, s); err != nil {
+		errs[settings.Tenant] = fmt.Sprintf("Couldn't save: %v", err)
+		return typed, errs
+	}
+	t.logger.Printf("settings saved")
+	t.settingsChanged()
+	return s, map[string]string{}
+}
+
+// checkForm reads the form's values with get and checks each on its own,
+// returning the errors by field. Fields the organisation's policy sets are
+// left empty.
+func checkForm(get func(name string) string, resolved settings.Resolved) (settings.Settings, map[string]string) {
 	in := func(name string) string {
 		if resolved.Locked(name) {
 			return ""
@@ -178,17 +196,7 @@ func (t *trayApp) saveSettings(get func(name string) string) (settings.Settings,
 	for k, v := range errs {
 		errs[k] = sentence(v)
 	}
-	typed := formSettings(get)
-	if len(errs) > 0 {
-		return typed, errs
-	}
-	if err := settings.SaveUser(t.g.dir, s); err != nil {
-		errs[settings.Tenant] = fmt.Sprintf("Couldn't save: %v", err)
-		return typed, errs
-	}
-	t.logger.Printf("settings saved")
-	t.settingsChanged()
-	return s, map[string]string{}
+	return s, errs
 }
 
 func resolvedValue(r settings.Resolved, name string) string {

@@ -383,7 +383,8 @@ const (
 	dlgWidth   = 480 // of the content
 	dlgGap     = 4
 	dlgSpace   = 14
-	dlgButtonW = 120
+	dlgButtonW = 120 // Save and sign in
+	dlgSmallW  = 80  // the other buttons
 	dlgButtonH = 28
 	dlgEditH   = 26
 )
@@ -470,14 +471,15 @@ func (d *settingsDialog) build(hwnd windows.HWND, user settings.Settings, errs m
 		text(status, d.bold, kind)
 		y += d.scale(dlgSpace)
 	}
-	// Buttons: Import… on the left; on the right Save and sign in (the
-	// default), Save, Close.
-	bw, bh, gap := d.scale(dlgButtonW), d.scale(dlgButtonH), d.scale(8)
-	bx := x + w - 3*bw - 2*gap
-	d.child(hwnd, "BUTTON", "Import…", wsTabStop, 0, x, y, d.scale(90), bh, idImport, d.font)
+	// Buttons: Import… and Export… on the left; on the right Save and sign
+	// in (the default), Save, Close.
+	bw, sw, bh, gap := d.scale(dlgButtonW), d.scale(dlgSmallW), d.scale(dlgButtonH), d.scale(8)
+	bx := x + w - bw - 2*sw - 2*gap
+	d.child(hwnd, "BUTTON", "Import…", wsTabStop, 0, x, y, sw, bh, idImport, d.font)
+	d.child(hwnd, "BUTTON", "Export…", wsTabStop, 0, x+sw+gap, y, sw, bh, idExport, d.font)
 	d.child(hwnd, "BUTTON", "Save and sign in", wsTabStop|bsDefPushButton, 0, bx, y, bw, bh, idOK, d.font)
-	d.child(hwnd, "BUTTON", "Save", wsTabStop, 0, bx+bw+gap, y, bw, bh, idSave, d.font)
-	d.child(hwnd, "BUTTON", "Close", wsTabStop, 0, bx+2*(bw+gap), y, bw, bh, idCancel, d.font)
+	d.child(hwnd, "BUTTON", "Save", wsTabStop, 0, bx+bw+gap, y, sw, bh, idSave, d.font)
+	d.child(hwnd, "BUTTON", "Close", wsTabStop, 0, bx+bw+sw+2*gap, y, sw, bh, idCancel, d.font)
 	y += bh + d.scale(dlgSpace)
 	text("shoossh "+currentBuild().short()+" · settings in "+filepath.Join(d.t.g.dir, settings.FileName), d.font, "grey")
 	y += d.scale(dlgMargin)
@@ -597,6 +599,9 @@ func dialogProc(hwnd windows.HWND, msg uint32, wparam, lparam uintptr) uintptr {
 			return 0
 		case idImport:
 			d.importFile(hwnd)
+			return 0
+		case idExport:
+			d.exportFile(hwnd)
 			return 0
 		}
 		// A box changed: if a setup file was pasted into it, fill the form

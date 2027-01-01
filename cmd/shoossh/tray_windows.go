@@ -3,6 +3,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"log"
 	"strings"
@@ -65,9 +66,15 @@ func broadcastEnvironmentChange() {
 		hwndBroadcast, wmSettingChange, 0, uintptr(unsafe.Pointer(env)), smtoAbortIfHung, 2000, uintptr(unsafe.Pointer(&result)))
 }
 
+// tellAlreadyRunning: on Windows the log says it; the icon is there to see.
+func tellAlreadyRunning() {}
+
+// checkTrayShown: Windows always has a notification area.
+func checkTrayShown(context.Context, *log.Logger, bool) {}
+
 // singleInstance makes sure only one tray runs per user session, as the
 // Start menu entry can start a second beside the one started at logon.
-func singleInstance() (release func(), first bool) {
+func singleInstance(string) (release func(), first bool) {
 	name, _ := windows.UTF16PtrFromString(`Local\shoossh-tray`)
 	h, err := windows.CreateMutex(nil, false, name)
 	if errors.Is(err, windows.ERROR_ALREADY_EXISTS) {

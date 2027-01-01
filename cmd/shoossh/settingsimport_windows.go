@@ -14,11 +14,13 @@ import (
 )
 
 // Filling in Settings from a setup file an administrator handed out: with
-// the Import… button, or by pasting the file's text into a box.
+// the Import… button, or by pasting the file's text into a box; and writing
+// one with Export….
 
 var (
 	comdlg32             = windows.NewLazySystemDLL("comdlg32.dll")
 	procGetOpenFileNameW = comdlg32.NewProc("GetOpenFileNameW")
+	procGetSaveFileNameW = comdlg32.NewProc("GetSaveFileNameW")
 	procOpenClipboard    = user32.NewProc("OpenClipboard")
 	procCloseClipboard   = user32.NewProc("CloseClipboard")
 	procGetClipboardData = user32.NewProc("GetClipboardData")
@@ -30,11 +32,13 @@ var (
 
 const (
 	idImport    = 101
+	idExport    = 102
 	enChange    = 0x0300
 	wmPasteFill = wmApp + 1 // wparam: the box's index
 
 	cfUnicodeText = 13
 
+	ofnOverwritePrompt = 0x00000002
 	ofnHideReadOnly    = 0x00000004
 	ofnNoChangeDir     = 0x00000008
 	ofnPathMustExist   = 0x00000800
@@ -72,6 +76,17 @@ type openFileNameW struct {
 // chooseSetupFile asks for the file with Windows' Open dialog; ok is
 // false if the person cancels.
 func chooseSetupFile(owner windows.HWND) (path string, ok bool) {
+	return fileDialog(procGetOpenFileNameW, owner, "Setup file from your administrator", "", ofnFileMustExist)
+}
+
+// chooseExportFile asks where to write a setup file with Windows' Save As
+// dialog, which asks before replacing a file.
+func chooseExportFile(owner windows.HWND) (path string, ok bool) {
+	return fileDialog(procGetSaveFileNameW, owner, "Export settings", setupFileName, ofnOverwritePrompt)
+}
+
+// fileDialog shows proc, an Open or Save As dialog, with name filled in.
+func fileDialog(proc *windows.LazyProc, owner windows.HWND, heading, name string, flags uint32) (path string, ok bool) {
 	// Pairs of a description and a pattern, each ending in NUL, and a NUL
 	// after the last.
 	var filter []uint16
@@ -81,17 +96,21 @@ func chooseSetupFile(owner windows.HWND) (path string, ok bool) {
 	}
 	filter = append(filter, 0)
 	buf := make([]uint16, windows.MAX_LONG_PATH)
-	title, _ := windows.UTF16PtrFromString("Setup file from your administrator")
+	start, _ := windows.UTF16FromString(name)
+	copy(buf, start)
+	title, _ := windows.UTF16PtrFromString(heading)
+	ext, _ := windows.UTF16PtrFromString("json") // added to a name without one
 	ofn := openFileNameW{
 		owner:   uintptr(owner),
 		filter:  &filter[0],
 		file:    &buf[0],
 		maxFile: uint32(len(buf)),
 		title:   title,
-		flags:   ofnHideReadOnly | ofnNoChangeDir | ofnPathMustExist | ofnFileMustExist | ofnDontAddToRecent,
+		defExt:  ext,
+		flags:   ofnHideReadOnly | ofnNoChangeDir | ofnPathMustExist | ofnDontAddToRecent | flags,
 	}
 	ofn.structSize = uint32(unsafe.Sizeof(ofn))
-	r, _, _ := procGetOpenFileNameW.Call(uintptr(unsafe.Pointer(&ofn)))
+	r, _, _ := proc.Call(uintptr(unsafe.Pointer(&ofn)))
 	if r == 0 {
 		return "", false
 	}
@@ -151,6 +170,35 @@ func (d *settingsDialog) importFile(hwnd windows.HWND) {
 	}
 	data, err := readSetupFile(path)
 	d.fill(hwnd, data, err, filepath.Base(path), "")
+}
+
+// exportFile is the Export… button. Mistakes in the form are shown before
+// asking where to write the file.
+func (d *settingsDialog) exportFile(hwnd windows.HWND) {
+	values := map[string]string{}
+	for i, f := range d.fields {
+		values[f.Name] = d.value(i)
+	}
+	get := func(name string) string { return values[name] }
+	typed := formSettings(get)
+	data, problem, errs := d.t.exportSetup(get)
+	switch {
+	case len(errs) > 0:
+		d.build(hwnd, typed, errs, "")
+		return
+	case problem != "":
+		d.showStatus(hwnd, typed, problem, true)
+		return
+	}
+	path, ok := chooseExportFile(hwnd)
+	if !ok {
+		return
+	}
+	if err := os.WriteFile(path, data, 0o644); err != nil {
+		d.showStatus(hwnd, typed, fmt.Sprintf("Couldn't export: %v", err), true)
+		return
+	}
+	d.showStatus(hwnd, typed, "Exported to "+path+". On the other computer, choose Import… in Settings.", false)
 }
 
 // pasted handles a box that now starts with {: a setup file pasted in.

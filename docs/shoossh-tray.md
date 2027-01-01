@@ -7,9 +7,11 @@ This manual covers using the tray. To install it, see [Installing the client](cl
 ## Starting it
 
 - **Windows:** the installer starts the tray straight away, and again every time you log on. It's also in the Start menu as **shoossh**.
-- **Linux:** the `shoossh` package starts it at each desktop login. Until it's set up, it stays quiet in the tray, so it doesn't bother people on the computer who don't use shoossh. Start it by hand with `shoossh tray`.
+- **Linux:** the `shoossh` package starts it at each desktop login. Until it's set up, it stays quiet in the tray, so it doesn't bother people on the computer who don't use shoossh. Start it by hand from your applications list, where it's **shoossh**, or with `shoossh tray`.
 
-On Windows only one tray runs at a time, so starting it again does nothing.
+Only one tray runs at a time. On Windows, starting it again does nothing; on Linux, it tells you it's already running.
+
+**No icon on Linux?** GNOME shows tray icons only with the AppIndicator extension. On Debian and Ubuntu, install `gnome-shell-extension-appindicator`, log out and back in, then run `gnome-extensions enable ubuntu-appindicators@ubuntu.com`. If you start shoossh by hand where its icon can't be shown, it tells you, and says what to do; at login it says so only in its log.
 
 If the tray stops unexpectedly, it starts again by itself after 5 seconds. Like any start, it then asks you to sign in in your browser, and keys you added with `ssh-add` need adding again, as they're kept only in memory. If it stops 5 times within 10 minutes, it stays stopped: start it from the Start menu once you've looked at the log. In Task Manager you'll see two `shoossh-tray.exe`: the tray, and a small one that starts it again.
 
@@ -95,6 +97,8 @@ On Windows, Settings is a window. On Linux it opens as a page in your browser.
 - **While this computer is locked:** by default shoossh refuses every login and hides its keys until you unlock. Choose **Carry on as usual** if something must log in while you're away.
 
 Values your organisation sets are shown but can't be changed. **Save** keeps your changes. **Save and sign in** also signs you in. If something isn't valid, it says what in red, under that box, and nothing is saved. At the bottom are the shoossh version and where your settings are kept.
+
+**Setting up another computer:** choose **Export…** (**Export** on Linux) to save these settings as a small file, `shoossh.json`. Copy it to the other computer, and choose **Import…** in Settings there. It holds no passwords or keys: you sign in on the other computer as usual, and it makes its own key.
 
 ## Being asked before a login
 

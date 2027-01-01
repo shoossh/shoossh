@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=shoossh
+GenericName=SSH sign-in
+Comment=Signs you in to SSH servers with Microsoft Entra ID
+TryExec=/usr/bin/shoossh
+Exec=/usr/bin/shoossh tray
+Icon=shoossh
+Terminal=false
+StartupNotify=false
+Categories=Network;RemoteAccess;
+Keywords=ssh;entra;tray;login;

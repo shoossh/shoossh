@@ -47,6 +47,8 @@ The tray runs the shoossh agent itself, so it's the only thing to start at
 logon. If an agent is already running, the tray shows its state instead, and
 starts its own if that one stops.
 
+Only one tray runs at a time: starting it again says so and stops.
+
 If the tray stops unexpectedly it's started again after 5 seconds, up to 5
 times in 10 minutes; why it stopped is at the end of tray.log.
 
@@ -68,9 +70,12 @@ shoossh.`,
 			defer closeLog()
 			if !child {
 				// This is the watchdog: one per session, running the tray.
-				release, first := singleInstance()
+				release, first := singleInstance(g.dir)
 				if !first {
-					logger.Printf("the tray is already running")
+					logger.Printf("the tray is already running; not starting another")
+					if !quiet {
+						tellAlreadyRunning()
+					}
 					return nil
 				}
 				defer release()
@@ -86,6 +91,7 @@ shoossh.`,
 			t.settings = newSettingsUI(t)
 			logger.Printf("tray starting: shoossh %s", currentBuild())
 			pointSSHAtAgent(logger, t.agentAddress())
+			go checkTrayShown(ctx, logger, quiet)
 			systray.Run(t.onReady, t.onExit)
 			t.wg.Wait()
 			logger.Printf("tray stopped")

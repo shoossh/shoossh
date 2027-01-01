@@ -12,6 +12,7 @@ Rules-Requires-Root: no
 Package: shoossh
 Architecture: any
 Depends: ${misc:Depends}
+Suggests: gnome-shell-extension-appindicator
 Description: SSH sign-in with proof-of-possession tokens from Microsoft Entra ID
  shoossh signs you in to Microsoft Entra ID once, keeps short-lived access
  tokens bound to your key, and presents them to SSH hosts inside SSH

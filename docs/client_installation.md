@@ -92,13 +92,13 @@ The release's `SHA256SUMS` lists each file's checksum: `sha256sum -c SHA256SUMS 
 
 ### On a desktop: the tray app
 
-The `shoossh` package starts the tray app every time someone logs in to a desktop session on the computer, through `/etc/xdg/autostart/shoossh-tray.desktop`. Log out and back in after installing, or start it now with:
+The `shoossh` package starts the tray app every time someone logs in to a desktop session on the computer, through `/etc/xdg/autostart/shoossh-tray.desktop`. Log out and back in after installing, or start it now from your applications list, or with:
 
 ```
 shoossh tray
 ```
 
-It works on desktops that support tray icons through StatusNotifierItem: KDE, and GNOME with the AppIndicator extension. Elsewhere the agent still runs, but there's no icon to click.
+It works on desktops that support tray icons through StatusNotifierItem: KDE, and GNOME with the AppIndicator extension. On Debian and Ubuntu, install that with `sudo apt install gnome-shell-extension-appindicator`, log out and back in, then run `gnome-extensions enable ubuntu-appindicators@ubuntu.com`. Elsewhere the agent still runs, but there's no icon to click; `shoossh tray` says so when you start it by hand.
 
 Started at login, the tray stays quiet until shoossh is set up, so people on the computer who don't use shoossh aren't bothered by it. To set it up, click the shoossh icon and choose **Settings…**. Enter the three values, then choose **Save and sign in**. From then on, it signs you in by itself at each login. Started by hand with `shoossh tray`, it opens Settings by itself, as on Windows. If an administrator has set the values in `/etc/shoossh/client.json`, there's nothing to set up, and it signs in by itself.
 
@@ -194,6 +194,8 @@ To save people typing three long IDs, an administrator can hand out a small setu
 It can also suggest `confirm_logins`, `privileged_requests` and `locked_requests`, with the values described under [Confirming logins](#confirming-logins), [Privileged access](#privileged-access) and [While the computer is locked](#while-the-computer-is-locked). It's the same form as `/etc/shoossh/client.json`.
 
 In **Settings**, **Import…** (Windows) or **Import** (Linux) opens the file, or the person pastes its text into any of the three boxes. shoossh checks every value, fills the boxes in, and saves nothing until the person chooses **Save** or **Save and sign in**. Values set by your organisation's policy stay as they are. A misspelt name or a malformed ID is refused, with the reason, rather than half-used.
+
+To make one from a computer that's already set up, choose **Export…** (**Export** on Linux) in Settings. It writes the values on the form, saved or not; where a box is empty, it uses what's in effect instead: your organisation's policy, the installer's or the environment's value, or else your last sign-in. Options left at their defaults aren't included.
 
 The file holds no secrets: the IDs only say which tenant and app to sign in to, and anyone in your organisation could find them. It's safe to email.
 
