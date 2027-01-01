@@ -43,6 +43,11 @@ var (
 		labels: []string{"Ask, unless privileged access is switched on", "Always ask", "Refuse them"},
 		def:    settings.PrivilegedDefault,
 	}
+	lockedList = choiceList{
+		values: []string{settings.LockedDeny, settings.LockedAllow},
+		labels: []string{"Refuse logins and hide keys", "Carry on as usual"},
+		def:    settings.LockedDefault,
+	}
 )
 
 // choices are the list's choices, with selected chosen; "" means the
@@ -74,6 +79,8 @@ func (l choiceList) choices(selected, inherited string) []settingsChoice {
 const confirmHint = "A pop-up asks you to allow a login before shoossh signs it. Forwarded requests come from a server you're logged in to with agent forwarding (ssh -A). PuTTY, WinSCP and ssh before OpenSSH 8.9 don't say whether a request is forwarded."
 
 const privilegedHint = "Privileged requests are logins a server allows only with privileged access, such as root, and sudo without a password. They need the access.privileged role. Each is asked about with a pop-up, unless you've switched privileged access on in the tray, or always asked about, or refused."
+
+const lockedHint = "Refusing stops programs in the background from logging in as you while you're away. Sessions already open carry on."
 
 // settingsFields describes the form: user is the user's own settings (or
 // what they typed), errs any errors to show beside fields.
@@ -116,7 +123,8 @@ func settingsFields(user settings.Settings, resolved settings.Resolved, errs map
 	}
 	return append(fields,
 		choice(settings.ConfirmLogins, "Ask before each SSH login", user.ConfirmLogins, confirmHint, confirmList),
-		choice(settings.PrivilegedRequests, "Privileged requests", user.PrivilegedRequests, privilegedHint, privilegedList))
+		choice(settings.PrivilegedRequests, "Privileged requests", user.PrivilegedRequests, privilegedHint, privilegedList),
+		choice(settings.LockedRequests, "While this computer is locked", user.LockedRequests, lockedHint, lockedList))
 }
 
 // saveSettings checks the form's values, read with get, and saves them as
@@ -133,7 +141,8 @@ func (t *trayApp) saveSettings(get func(name string) string) (settings.Settings,
 		return settings.Clean(get(name))
 	}
 	s := settings.Settings{Tenant: in(settings.Tenant), ClientID: in(settings.ClientID), APIScope: in(settings.APIScope),
-		ConfirmLogins: in(settings.ConfirmLogins), PrivilegedRequests: in(settings.PrivilegedRequests)}
+		ConfirmLogins: in(settings.ConfirmLogins), PrivilegedRequests: in(settings.PrivilegedRequests),
+		LockedRequests: in(settings.LockedRequests)}
 	errs := map[string]string{}
 	var err error
 	if s.Tenant != "" {
@@ -159,6 +168,11 @@ func (t *trayApp) saveSettings(get func(name string) string) (settings.Settings,
 	if s.PrivilegedRequests != "" {
 		if s.PrivilegedRequests, err = settings.CheckPrivileged(s.PrivilegedRequests); err != nil {
 			errs[settings.PrivilegedRequests] = err.Error()
+		}
+	}
+	if s.LockedRequests != "" {
+		if s.LockedRequests, err = settings.CheckLocked(s.LockedRequests); err != nil {
+			errs[settings.LockedRequests] = err.Error()
 		}
 	}
 	for k, v := range errs {
@@ -189,6 +203,8 @@ func resolvedValue(r settings.Resolved, name string) string {
 		return r.ConfirmLogins
 	case settings.PrivilegedRequests:
 		return r.PrivilegedRequests
+	case settings.LockedRequests:
+		return r.LockedRequests
 	}
 	return ""
 }
@@ -205,7 +221,7 @@ func sentence(s string) string {
 func formSettings(get func(name string) string) settings.Settings {
 	return settings.Settings{Tenant: get(settings.Tenant), ClientID: get(settings.ClientID),
 		APIScope: get(settings.APIScope), ConfirmLogins: get(settings.ConfirmLogins),
-		PrivilegedRequests: get(settings.PrivilegedRequests)}
+		PrivilegedRequests: get(settings.PrivilegedRequests), LockedRequests: get(settings.LockedRequests)}
 }
 
 // textFields are the form's text boxes, where a setup file can be pasted.
@@ -244,6 +260,8 @@ func fillFromSetup(data []byte, source string, typed settings.Settings, pastedIn
 			out.ConfirmLogins = v
 		case settings.PrivilegedRequests:
 			out.PrivilegedRequests = v
+		case settings.LockedRequests:
+			out.LockedRequests = v
 		}
 	}
 	if pastedInto != "" {
@@ -260,6 +278,7 @@ func fillFromSetup(data []byte, source string, typed settings.Settings, pastedIn
 		{settings.APIScope, "API scope", s.APIScope},
 		{settings.ConfirmLogins, "asking before logins", s.ConfirmLogins},
 		{settings.PrivilegedRequests, "privileged requests", s.PrivilegedRequests},
+		{settings.LockedRequests, "requests while locked", s.LockedRequests},
 	} {
 		switch {
 		case f.v == "":

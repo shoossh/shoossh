@@ -65,4 +65,5 @@ The grant checked is for alice's own account, not root: `sudo` decides what alic
 | `tid_oid_match_only` | `verifier.conf` | as for an SSH login as the person's own account | no |
 | `login_group` | `verifier.conf` | as for an SSH login as the person's own account | none |
 | `privileged_requests` | client, or policy | pop-up or refusal for each privileged PAM challenge, such as sudo | `ask-when-off` |
+| `locked_requests` | client, or policy | no PAM certificate and no signature while the person's computer is locked | `deny` |
 | `sudoers` | `/etc/sudoers` | before shoossh | sudo's |

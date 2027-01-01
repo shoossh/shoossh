@@ -155,6 +155,8 @@ OpenSSH then checks the normal login signature, which proves possession of that 
 
 **Allowing logins to a server for a while.** A login's server is proved, as OpenSSH's own agent checks, when the connection's last bind isn't forwarding, the login request's session ID is that bind's, and a `publickey-hostbound-v00@openssh.com` request names that bind's host key; every earlier bind must be forwarding. The path is then the bound host keys in order: the first bind comes from the person's own `ssh`, so a server they forward to can only make paths that start with itself. For such a login the pop-up offers **Yes, for 1 hour** and **Yes, for 8 hours**, keyed by the path's SHA256 fingerprints: the same server straight, or through other servers, is another key. A server allowed through a forwarding server lets that server log in there silently for the time chosen, which is what the person allowed. An ordinary login's allowance doesn't cover privileged ones; a privileged one's covers both; `privileged_requests = ask` never offers it for privileged ones. Added keys never get it. Allowances are in the agent's memory only; signing out forgets them. `TestOpenSSHForwarding` checks this against the installed `ssh` and `sshd`.
 
+**While the screen is locked.** With `locked_requests` set to `deny`, the default, the agent checks the screen lock on every request. While locked, `List` is empty, and signatures and the PAM certificates are refused, for added keys too, without asking; the log says `refused: this computer is locked`. Renewal and the control socket, including `access-token@shoossh.org` and signing out, carry on. On Windows it reads the session's state with `WTSQuerySessionInformation` (`WTSSessionInfoEx`): locked or disconnected, except in session 0. On Linux it reads `LockedHint` from `systemd-logind`: locked when the user has graphical sessions and all of them are. On macOS it isn't implemented. If the state can't be read, the computer counts as unlocked, and the log says so. `allow` turns the check off.
+
 ## Trying it: the `shoossh` sign-in tool
 
 `shoossh` is a command-line tool that runs the whole flow against Microsoft Entra ID. On Windows the key lives in the TPM; elsewhere it's a software key.
@@ -242,10 +244,10 @@ Both can also be filled in from a **setup file** an administrator hands out: JSO
 
 **Where settings come from.** Each value is taken from the first of these that sets it:
 
-1. **Your organisation's policy**, shown read-only in Settings. On Windows, string values `TenantId`, `ClientId`, `ApiScope` and `ConfirmLogins` under `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\shoossh`, set by Group Policy or Intune. Elsewhere, `/etc/shoossh/client.json`, in the same form as the user's file.
+1. **Your organisation's policy**, shown read-only in Settings. On Windows, string values `TenantId`, `ClientId`, `ApiScope`, `ConfirmLogins`, `PrivilegedRequests` and `LockedRequests` under `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\shoossh`, set by Group Policy or Intune. Elsewhere, `/etc/shoossh/client.json`, in the same form as the user's file.
 2. **Your own settings**, from Settings, in `settings.json` in the shoossh settings folder. An empty box means "use the value below", and the page shows what that is.
 3. **The installer's defaults** (Windows): the same values under `HKEY_CURRENT_USER\SOFTWARE\shoossh`.
-4. **Environment variables**: `SHOOSSH_TENANT`, `SHOOSSH_CLIENT_ID` and `SHOOSSH_API_SCOPE`.
+4. **Environment variables**: `SHOOSSH_TENANT`, `SHOOSSH_CLIENT_ID`, `SHOOSSH_API_SCOPE`, `SHOOSSH_CONFIRM_LOGINS`, `SHOOSSH_PRIVILEGED_REQUESTS` and `SHOOSSH_LOCKED_REQUESTS`.
 
 `shoossh login` uses the same settings when `--tenant` and `--client-id` aren't given. There's no setting for which accounts to log in as: you name the account in `ssh <account>@<host>`, and the host's verifier decides whether you may use it.
 

@@ -17,7 +17,7 @@ const (
 
 func setup(t *testing.T, policy string) string {
 	t.Helper()
-	for _, n := range []string{"SHOOSSH_TENANT", "SHOOSSH_CLIENT_ID", "SHOOSSH_API_SCOPE", "SHOOSSH_CONFIRM_LOGINS"} {
+	for _, n := range []string{"SHOOSSH_TENANT", "SHOOSSH_CLIENT_ID", "SHOOSSH_API_SCOPE", "SHOOSSH_CONFIRM_LOGINS", "SHOOSSH_LOCKED_REQUESTS"} {
 		t.Setenv(n, "")
 	}
 	dir := t.TempDir()
@@ -131,5 +131,20 @@ func TestConfirmLogins(t *testing.T) {
 	r, warnings = Load(dir)
 	if len(warnings) != 1 || r.ConfirmLogins != ConfirmForwarded || r.From[ConfirmLogins] != FromEnvironment {
 		t.Errorf("bad policy value: %q from %q, %v", r.ConfirmLogins, r.From[ConfirmLogins], warnings)
+	}
+}
+
+// An organisation can lock locked_requests; a bad value is skipped.
+func TestLockedRequests(t *testing.T) {
+	dir := setup(t, `{"locked_requests":"Deny"}`)
+	if err := SaveUser(dir, Settings{LockedRequests: "allow"}); err != nil {
+		t.Fatal(err)
+	}
+	if r, warnings := Load(dir); len(warnings) > 0 || r.LockedRequests != LockedDeny || !r.Locked(LockedRequests) {
+		t.Errorf("policy: %q from %q, %v", r.LockedRequests, r.From[LockedRequests], warnings)
+	}
+	dir = setup(t, `{"locked_requests":"off"}`)
+	if r, warnings := Load(dir); len(warnings) != 1 || r.LockedRequests != "" {
+		t.Errorf("bad value: %q, %v", r.LockedRequests, warnings)
 	}
 }

@@ -66,7 +66,7 @@ Or send people a [setup file](#setup-file) to import in Settings.
 
 Add `SSH_URL_HANDLER=0` to leave `ssh:` links alone.
 
-To set values users can't change, use Group Policy or Intune instead. Set the string values `TenantId`, `ClientId` and `ApiScope` under `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\shoossh`; the Settings page then shows them as read-only. `ConfirmLogins` (`all`, `forwarded-or-unspecified`, `forwarded` or `none`) makes everyone [confirm logins](#confirming-logins).
+To set values users can't change, use Group Policy or Intune instead. Set the string values `TenantId`, `ClientId` and `ApiScope` under `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\shoossh`; the Settings page then shows them as read-only. `ConfirmLogins` (`all`, `forwarded-or-unspecified`, `forwarded` or `none`) makes everyone [confirm logins](#confirming-logins), and `LockedRequests` (`deny` or `allow`) sets what happens [while the computer is locked](#while-the-computer-is-locked).
 
 ### Upgrade and remove
 
@@ -155,7 +155,7 @@ shoossh login --no-browser --redirect-port 8400 ...
 
 Instead of the Settings page (it opens in your browser on Linux) or command-line options, the three values can come from:
 
-- environment variables: `SHOOSSH_TENANT`, `SHOOSSH_CLIENT_ID`, `SHOOSSH_API_SCOPE` and `SHOOSSH_CONFIRM_LOGINS`;
+- environment variables: `SHOOSSH_TENANT`, `SHOOSSH_CLIENT_ID`, `SHOOSSH_API_SCOPE`, `SHOOSSH_CONFIRM_LOGINS` and `SHOOSSH_LOCKED_REQUESTS`;
 - `/etc/shoossh/client.json`, for every user of the computer, set by an administrator. Users can't change these values:
 
 ```json
@@ -191,7 +191,7 @@ To save people typing three long IDs, an administrator can hand out a small setu
 }
 ```
 
-It can also suggest `confirm_logins` and `privileged_requests`, with the values described under [Confirming logins](#confirming-logins) and [Privileged access](#privileged-access). It's the same form as `/etc/shoossh/client.json`.
+It can also suggest `confirm_logins`, `privileged_requests` and `locked_requests`, with the values described under [Confirming logins](#confirming-logins), [Privileged access](#privileged-access) and [While the computer is locked](#while-the-computer-is-locked). It's the same form as `/etc/shoossh/client.json`.
 
 In **Settings**, **Import…** (Windows) or **Import** (Linux) opens the file, or the person pastes its text into any of the three boxes. shoossh checks every value, fills the boxes in, and saves nothing until the person chooses **Save** or **Save and sign in**. Values set by your organisation's policy stay as they are. A misspelt name or a malformed ID is refused, with the reason, rather than half-used.
 
@@ -236,6 +236,15 @@ shoossh can ask you with a pop-up before it signs each SSH login. Choose under *
 The pop-up names the account, and the server when your `~/.ssh/known_hosts` names it, or else its host key fingerprint. **No** is the default button, and no answer within 30 seconds counts as no. Tools that open many connections at once, such as WinSCP or Ansible, ask once per connection.
 
 The pop-up shows the account and the server in bold. On Linux it uses `zenity` when it's installed, and otherwise the standard `ssh-askpass` dialog, in plain text: install the `zenity` or `ssh-askpass` package. Setting `SSH_ASKPASS`, to `ksshaskpass` for example, picks that program instead. Without either, or without a desktop, logins that need confirming are refused. Every request to sign goes in the agent's log, whether or not you were asked: the account, the server, and whether it was signed. `shoossh agent --confirm all` sets it on the command line. Where your organisation sets it, the Settings page shows it read-only; otherwise the stricter of the setting and `--confirm` applies.
+
+## While the computer is locked
+
+While your screen is locked, shoossh offers no keys and signs nothing: not your shoossh pass, not keys added with `ssh-add`, and not sudo requests from servers. SSH sessions already open carry on, and you stay signed in, so everything works again once you unlock.
+
+This is on by default. If you need logins to work while you're away, such as a long Ansible run or a scheduled backup, set **While this computer is locked** in Settings to **Carry on as usual**. Administrators can set it with the `LockedRequests` policy value on Windows, or `locked_requests` in `/etc/shoossh/client.json` on Linux: `deny` (the default) or `allow`.
+
+- **Windows:** a disconnected Remote Desktop session, or one left by switching user, counts as locked too.
+- **Linux:** shoossh asks `systemd-logind`, which GNOME and KDE tell when they lock. Simple screen lockers such as `i3lock` don't, so shoossh can't see those. If you're logged in to a desktop that's locked, shoossh refuses requests from your SSH sessions to that computer as well. Without a desktop, as on a server, nothing counts as locked.
 
 ## sudo and other PAM requests
 

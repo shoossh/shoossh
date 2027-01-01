@@ -287,3 +287,17 @@ func TestSettingsPageImportPolicy(t *testing.T) {
 		t.Fatalf("policy:\n%s", body)
 	}
 }
+
+// Refusing while locked is the default, and can be changed on the page.
+func TestSettingsPageLocked(t *testing.T) {
+	t.Setenv("SHOOSSH_LOCKED_REQUESTS", "")
+	_, u, dir := newPage(t, "")
+	pu, _ := url.Parse(u)
+	if _, body := get(t, u); !strings.Contains(body, `<option value="" selected>Default: refuse logins and hide keys</option>`) {
+		t.Errorf("default not shown:\n%s", body)
+	}
+	_, body := post(t, u, url.Values{"locked_requests": {"allow"}, "action": {"save"}}, "http://"+pu.Host)
+	if r, _ := settings.Load(dir); r.LockedRequests != settings.LockedAllow || !strings.Contains(body, `<option value="allow" selected>`) {
+		t.Errorf("saved %q", r.LockedRequests)
+	}
+}

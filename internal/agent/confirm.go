@@ -363,6 +363,9 @@ func (c *conn) sign(key ssh.PublicKey, data []byte, flags sshagent.SignatureFlag
 	}
 	added, err := c.Agent.signable(key)
 	if err != nil {
+		if errors.Is(err, ErrScreenLocked) {
+			ev.Refused = "this computer is locked"
+		}
 		return nil, err
 	}
 	// A PAM challenge is signed only with a PAM certificate, and a PAM

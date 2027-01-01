@@ -30,13 +30,16 @@ const confirmRecheck = 5 * time.Second
 
 // keepConfirmMode sets the agent's confirm mode to the stricter of floor
 // (--confirm) and the confirm_logins setting, and its privileged mode to
-// the privileged_requests setting, with priv as the switch. It does so
+// the privileged_requests setting, with priv as the switch, and whether it
+// heeds the screen lock to the locked_requests setting. It does so
 // before returning, so they apply from the first request; then keeps them
 // up to date until ctx is done.
 func keepConfirmMode(ctx context.Context, g *globalFlags, a *agent.Agent, floor agent.ConfirmMode, priv *privilege, logger *log.Logger) {
 	ask := confirmer(logger)
 	var current agent.ConfirmMode
 	var currentPriv agent.PrivilegedMode
+	screen := screenLock(screenLocked, logger)
+	currentLocked := ""
 	on := func() bool { return !priv.active(time.Now()).IsZero() }
 	apply := func() {
 		r, _ := settings.Load(g.dir) // invalid values are dropped, with warnings logged elsewhere
@@ -47,6 +50,20 @@ func keepConfirmMode(ctx context.Context, g *globalFlags, a *agent.Agent, floor 
 				logger.Printf("privileged requests: %s", describePrivileged(pm))
 			}
 			currentPriv = pm
+		}
+		lr := r.LockedRequests
+		if lr == "" {
+			lr = settings.LockedDefault
+		}
+		if lr != currentLocked {
+			if lr == settings.LockedAllow {
+				a.SetScreenLock(nil)
+				logger.Printf("while this computer is locked: carrying on as usual")
+			} else {
+				a.SetScreenLock(screen)
+				logger.Printf("while this computer is locked: refusing logins and hiding keys")
+			}
+			currentLocked = lr
 		}
 		set, _ := agent.ParseConfirmMode(r.ConfirmLogins)
 		if r.ConfirmLogins == "" {

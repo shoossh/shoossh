@@ -66,6 +66,8 @@ type Agent struct {
 	unlockMu           sync.Mutex
 	whenLocked         map[string]bool
 	keyWatchers        []func(string)
+	// screenLocked: see SetScreenLock.
+	screenLocked func() bool
 }
 
 // ExtensionFunc answers an agent protocol extension request. Its reply is
@@ -215,10 +217,10 @@ func (a *Agent) privileged() *ssh.Certificate {
 // List implements agent.Agent. It offers only current certificates; an
 // expired one is withdrawn rather than offered to be refused. The ordinary
 // certificate comes first, so ssh tries the privileged one only when a
-// host refuses the ordinary one. Added keys follow. A locked agent lists
-// nothing.
+// host refuses the ordinary one. Added keys follow. A locked agent, or one
+// on a locked computer (SetScreenLock), lists nothing.
 func (a *Agent) List() ([]*sshagent.Key, error) {
-	if a.Locked() {
+	if a.Locked() || a.behindScreenLock() {
 		return nil, nil
 	}
 	var keys []*sshagent.Key
@@ -251,10 +253,14 @@ func (a *Agent) SignWithFlags(key ssh.PublicKey, data []byte, flags sshagent.Sig
 	return a.signShoossh(key, data, flags)
 }
 
-// signable returns the added key for key, if there is one, or ErrLocked.
+// signable returns the added key for key, if there is one, or ErrLocked
+// or ErrScreenLocked.
 func (a *Agent) signable(key ssh.PublicKey) (*addedKey, error) {
 	if a.Locked() {
 		return nil, ErrLocked
+	}
+	if a.behindScreenLock() {
+		return nil, ErrScreenLocked
 	}
 	return a.addedKey(key.Marshal()), nil
 }
@@ -291,6 +297,9 @@ func (a *Agent) Extension(name string, contents []byte) ([]byte, error) {
 	if name == sshcert.PAMCertificatesExtension {
 		if a.Locked() {
 			return nil, ErrLocked
+		}
+		if a.behindScreenLock() {
+			return nil, ErrScreenLocked
 		}
 		return append([]byte{agentSuccess}, sshcert.MarshalCertificates(a.pamCertificates())...), nil
 	}

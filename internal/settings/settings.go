@@ -34,6 +34,9 @@ type Settings struct {
 	// PrivilegedRequests is what the agent does with privileged requests:
 	// ask, ask-when-off or deny.
 	PrivilegedRequests string `json:"privileged_requests,omitempty"`
+	// LockedRequests is what the agent does while the computer's screen is
+	// locked: deny or allow.
+	LockedRequests string `json:"locked_requests,omitempty"`
 }
 
 // Source says where a value came from.
@@ -67,6 +70,12 @@ const (
 	PrivilegedDeny       = "deny"
 	// PrivilegedDefault applies when nothing sets privileged_requests.
 	PrivilegedDefault = PrivilegedAskWhenOff
+	// LockedRequests is the field's name, and its values.
+	LockedRequests = "locked_requests"
+	LockedDeny     = "deny"
+	LockedAllow    = "allow"
+	// LockedDefault applies when nothing sets locked_requests.
+	LockedDefault = LockedDeny
 )
 
 // Resolved is the settings in effect, and where each came from.
@@ -130,6 +139,9 @@ func Load(dir string) (Resolved, []error) {
 		if r.PrivilegedRequests == "" && clean.PrivilegedRequests != "" {
 			r.PrivilegedRequests, r.From[PrivilegedRequests] = clean.PrivilegedRequests, l.from
 		}
+		if r.LockedRequests == "" && clean.LockedRequests != "" {
+			r.LockedRequests, r.From[LockedRequests] = clean.LockedRequests, l.from
+		}
 	}
 	return r, warnings
 }
@@ -172,6 +184,13 @@ func (s Settings) Clean() (Settings, []error) {
 			errs = append(errs, err)
 		} else {
 			out.PrivilegedRequests = v
+		}
+	}
+	if s.LockedRequests != "" {
+		if v, err := CheckLocked(s.LockedRequests); err != nil {
+			errs = append(errs, err)
+		} else {
+			out.LockedRequests = v
 		}
 	}
 	return out, errs
@@ -232,6 +251,7 @@ func envSettings() Settings {
 
 		ConfirmLogins:      os.Getenv("SHOOSSH_CONFIRM_LOGINS"),
 		PrivilegedRequests: os.Getenv("SHOOSSH_PRIVILEGED_REQUESTS"),
+		LockedRequests:     os.Getenv("SHOOSSH_LOCKED_REQUESTS"),
 	}
 }
 
@@ -275,6 +295,15 @@ func CheckPrivileged(v string) (string, error) {
 		return c, nil
 	}
 	return "", fmt.Errorf("privileged requests are ask, ask-when-off or deny, not %q", v)
+}
+
+// CheckLocked checks a locked_requests value: deny or allow.
+func CheckLocked(v string) (string, error) {
+	switch c := strings.ToLower(Clean(v)); c {
+	case LockedDeny, LockedAllow:
+		return c, nil
+	}
+	return "", fmt.Errorf("requests while locked are deny or allow, not %q", v)
 }
 
 // CheckConfirm checks a confirm_logins value: all, forwarded-or-unspecified,
