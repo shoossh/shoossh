@@ -120,6 +120,9 @@ works without an agent, but the sign-in then lasts only for this command.`,
 			// Unset flags come from the settings: the tray's Settings page,
 			// the organisation's policy, the installer, the environment.
 			r, _ := settings.Load(g.dir)
+			if r.Unsafe != nil {
+				return r.Unsafe
+			}
 			if tenant == "" {
 				tenant = r.Tenant
 			}

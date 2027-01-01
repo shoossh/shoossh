@@ -21,9 +21,10 @@ func setup(t *testing.T, policy string) string {
 		t.Setenv(n, "")
 	}
 	dir := t.TempDir()
-	old := PolicyFile
-	PolicyFile = filepath.Join(dir, "policy.json")
-	t.Cleanup(func() { PolicyFile = old })
+	old, oldOwner := PolicyFile, PolicyOwner
+	PolicyFile, PolicyOwner = filepath.Join(dir, "policy.json"), os.Getuid()
+	t.Cleanup(func() { PolicyFile, PolicyOwner = old, oldOwner })
+	os.Chmod(dir, 0o700) // whatever the umask
 	if policy != "" {
 		os.WriteFile(PolicyFile, []byte(policy), 0o644)
 	}

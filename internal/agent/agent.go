@@ -68,6 +68,7 @@ type Agent struct {
 	keyWatchers        []func(string)
 	// screenLocked: see SetScreenLock.
 	screenLocked func() bool
+	hold         string // see SetHold
 }
 
 // ExtensionFunc answers an agent protocol extension request. Its reply is
@@ -218,20 +219,20 @@ func (a *Agent) privileged() *ssh.Certificate {
 // expired one is withdrawn rather than offered to be refused. The ordinary
 // certificate comes first, so ssh tries the privileged one only when a
 // host refuses the ordinary one. Added keys follow. A locked agent, or one
-// on a locked computer (SetScreenLock), lists nothing.
+// on a locked computer (SetScreenLock) or on hold (SetHold), lists
+// nothing.
 func (a *Agent) List() ([]*sshagent.Key, error) {
 	keys, _ := a.list()
 	return keys, nil
 }
 
-// list is List, and reports whether the screen lock is what held the keys
-// back.
-func (a *Agent) list() (offered []*sshagent.Key, screenLocked bool) {
+// list is List, and returns why, if the keys are held back (heldBack).
+func (a *Agent) list() (offered []*sshagent.Key, held error) {
 	if a.Locked() {
-		return nil, false
+		return nil, nil
 	}
-	if a.behindScreenLock() {
-		return nil, true
+	if err := a.heldBack(); err != nil {
+		return nil, err
 	}
 	var keys []*sshagent.Key
 	for _, cert := range []*ssh.Certificate{a.Certificate(), a.privileged()} {
@@ -239,7 +240,7 @@ func (a *Agent) list() (offered []*sshagent.Key, screenLocked bool) {
 			keys = append(keys, &sshagent.Key{Format: cert.Type(), Blob: cert.Marshal(), Comment: "shoossh " + cert.KeyId})
 		}
 	}
-	return append(keys, a.addedKeys()...), false
+	return append(keys, a.addedKeys()...), nil
 }
 
 // Sign implements agent.Agent.
@@ -264,13 +265,13 @@ func (a *Agent) SignWithFlags(key ssh.PublicKey, data []byte, flags sshagent.Sig
 }
 
 // signable returns the added key for key, if there is one, or ErrLocked
-// or ErrScreenLocked.
+// or heldBack's error.
 func (a *Agent) signable(key ssh.PublicKey) (*addedKey, error) {
 	if a.Locked() {
 		return nil, ErrLocked
 	}
-	if a.behindScreenLock() {
-		return nil, ErrScreenLocked
+	if err := a.heldBack(); err != nil {
+		return nil, err
 	}
 	return a.addedKey(key.Marshal()), nil
 }
@@ -308,8 +309,8 @@ func (a *Agent) Extension(name string, contents []byte) ([]byte, error) {
 		if a.Locked() {
 			return nil, ErrLocked
 		}
-		if a.behindScreenLock() {
-			return nil, ErrScreenLocked
+		if err := a.heldBack(); err != nil {
+			return nil, err
 		}
 		return append([]byte{agentSuccess}, sshcert.MarshalCertificates(a.pamCertificates())...), nil
 	}

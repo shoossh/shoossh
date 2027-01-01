@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/shoossh/shoossh/internal/authid"
+	"github.com/shoossh/shoossh/internal/owner"
 	"github.com/shoossh/shoossh/internal/sshcert"
 )
 
@@ -201,6 +202,10 @@ func safeConfig(path string, self int) error {
 	if path == DefaultConfigPath {
 		self = 0
 	}
+	uids := []int{0}
+	if self != 0 {
+		uids = append(uids, self)
+	}
 	for _, p := range []string{filepath.Dir(path), path} {
 		fi, err := os.Lstat(p)
 		if err != nil {
@@ -212,11 +217,7 @@ func safeConfig(path string, self int) error {
 		case p == path && !fi.Mode().IsRegular():
 			return fmt.Errorf("%s is not a regular file", p)
 		}
-		err = safeOwner(fi, 0)
-		if err != nil && self != 0 {
-			err = safeOwner(fi, self)
-		}
-		if err != nil {
+		if err := owner.Check(fi, uids...); err != nil {
 			return fmt.Errorf("%s %v; not using %s, as only root may be able to change it", p, err, path)
 		}
 	}

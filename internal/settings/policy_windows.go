@@ -22,6 +22,10 @@ const (
 func policySettings() (Settings, error)  { return readKey(registry.LOCAL_MACHINE, PolicyKey) }
 func installSettings() (Settings, error) { return readKey(registry.CURRENT_USER, InstallKey) }
 
+// checkFiles: on Windows only administrators can change the policy, and the
+// user's file is in their profile, which other users can't write to.
+func checkFiles(string) error { return nil }
+
 func readKey(root registry.Key, path string) (Settings, error) {
 	k, err := registry.OpenKey(root, path, registry.QUERY_VALUE)
 	if errors.Is(err, registry.ErrNotExist) {

@@ -10,16 +10,18 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+
+	"github.com/shoossh/shoossh/internal/owner"
 )
 
 // maxDropIn caps how much of a drop-in file is read.
 const maxDropIn = 64 << 10
 
 // loadIdentitiesDir adds the allow lines of the *.conf files in
-// IdentitiesDir, which must, like the files, belong to owner (root, but
+// IdentitiesDir, which must, like the files, belong to uid (root, but
 // for tests). A missing directory is fine; anything wrong with it or with
 // a file is a warning, and only skips what's wrong.
-func (c *Config) loadIdentitiesDir(owner int) {
+func (c *Config) loadIdentitiesDir(uid int) {
 	dir := c.IdentitiesDir
 	if dir == "" || dir == "none" {
 		return
@@ -38,7 +40,7 @@ func (c *Config) loadIdentitiesDir(owner int) {
 		c.warn("%s is not a directory; ignored", dir)
 		return
 	}
-	if err := safeOwner(fi, owner); err != nil {
+	if err := owner.Check(fi, uid); err != nil {
 		c.warn("%s %v; its grants are ignored", dir, err)
 		return
 	}
@@ -56,7 +58,7 @@ func (c *Config) loadIdentitiesDir(owner int) {
 	sort.Strings(names)
 	for _, n := range names {
 		path := filepath.Join(dir, n)
-		rules, err := c.readDropIn(path, owner)
+		rules, err := c.readDropIn(path, uid)
 		if err != nil {
 			c.warn("%v; the file is ignored", err)
 			continue
@@ -66,7 +68,7 @@ func (c *Config) loadIdentitiesDir(owner int) {
 }
 
 // readDropIn reads one drop-in file: allow lines only, all valid.
-func (c *Config) readDropIn(path string, owner int) ([]Rule, error) {
+func (c *Config) readDropIn(path string, uid int) ([]Rule, error) {
 	fi, err := os.Lstat(path)
 	if err != nil {
 		return nil, err
@@ -74,7 +76,7 @@ func (c *Config) readDropIn(path string, owner int) ([]Rule, error) {
 	if !fi.Mode().IsRegular() {
 		return nil, fmt.Errorf("%s is not a regular file", path)
 	}
-	if err := safeOwner(fi, owner); err != nil {
+	if err := owner.Check(fi, uid); err != nil {
 		return nil, fmt.Errorf("%s %v", path, err)
 	}
 	f, err := os.Open(path)

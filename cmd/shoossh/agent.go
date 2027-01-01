@@ -97,7 +97,8 @@ func runAgent(ctx context.Context, g *globalFlags, o agentOptions, logger *log.L
 		return err
 	}
 	priv := &privilege{}
-	keepConfirmMode(ctx, g, a, floor, priv, logger) // before listening
+	r := &agent.Renewer{Agent: a, Margin: o.margin}         // the rest is set below
+	keepConfirmMode(ctx, g, a, floor, priv, logger, r.Kick) // before listening
 	a.SetSignLog(signLogger(logger))
 	a.SetBindLog(bindLogger(logger))
 	a.SetAlwaysHosts(hostsFile(g.hostsPath()))
@@ -157,21 +158,17 @@ func runAgent(ctx context.Context, g *globalFlags, o agentOptions, logger *log.L
 
 	pid := os.Getpid()
 	last := agent.State("")
-	r := &agent.Renewer{
-		Issue:  issuer(holder, priv, privilegedRole(), logger),
-		Agent:  a,
-		Margin: o.margin,
-		OnStatus: func(s agent.Status) {
-			s.Socket, s.ControlSocket, s.PID = address, control, pid
-			if err := agent.WriteStatus(g.agentStatusPath(), s); err != nil {
-				logger.Printf("write status: %v", err)
-			}
-			logStatus(logger, s, last)
-			last = s.State
-			if onStatus != nil {
-				onStatus(s)
-			}
-		},
+	r.Issue = issuer(holder, priv, privilegedRole(), logger)
+	r.OnStatus = func(s agent.Status) {
+		s.Socket, s.ControlSocket, s.PID = address, control, pid
+		if err := agent.WriteStatus(g.agentStatusPath(), s); err != nil {
+			logger.Printf("write status: %v", err)
+		}
+		logStatus(logger, s, last)
+		last = s.State
+		if onStatus != nil {
+			onStatus(s)
+		}
 	}
 	servePrivileged(a, priv, r.Kick)
 	serveHostGrants(a, logger.Printf)

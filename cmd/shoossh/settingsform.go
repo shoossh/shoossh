@@ -190,6 +190,10 @@ func (t *trayApp) saveSettings(get func(name string) string) (settings.Settings,
 	resolved, _ := settings.Load(t.g.dir)
 	s, errs := checkForm(get, resolved)
 	typed := formSettings(get)
+	if resolved.Unsafe != nil {
+		// Saving would replace the file, and lose sight of the problem.
+		return typed, map[string]string{settings.Tenant: fmt.Sprintf("Not saved: %v", resolved.Unsafe)}
+	}
 	if len(errs) > 0 {
 		return typed, errs
 	}

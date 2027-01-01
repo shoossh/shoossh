@@ -90,3 +90,47 @@ func TestScreenLockLogsRequests(t *testing.T) {
 		t.Errorf("locked: logged %q", lines)
 	}
 }
+
+// On hold, the agent lists and signs nothing, and the log says why; the
+// control socket's own commands still work.
+func TestHold(t *testing.T) {
+	key := newKey(t)
+	a, err := New(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, pam := newCert(t, key, time.Hour), newPAMCert(t, key, false)
+	if err := errors.Join(a.SetCertificate(cert), a.SetPAMCertificates(pam, nil)); err != nil {
+		t.Fatal(err)
+	}
+	var last SignEvent
+	a.SetSignLog(func(ev SignEvent) { last = ev })
+	var told []string
+	a.WatchKeys(func(msg string) { told = append(told, msg) })
+	a.SetHold("client.json is writable by 100% of users")
+
+	c := connClient(t, a)
+	if keys, err := c.List(); err != nil || len(keys) != 0 {
+		t.Errorf("held: %d keys, %v", len(keys), err)
+	}
+	if _, err := c.Sign(cert, loginData("alice", cert)); err == nil {
+		t.Error("held: signed")
+	}
+	if !errors.Is(last.Err, ErrHeld) || last.Refused != "client.json is writable by 100% of users" {
+		t.Errorf("log: %+v", last)
+	}
+	if _, err := c.Extension(sshcert.PAMCertificatesExtension, nil); err == nil {
+		t.Error("held: PAM certificates handed out")
+	}
+	if len(told) != 2 || !strings.Contains(told[0], "none offered: client.json is writable by 100% of users") {
+		t.Errorf("told %q", told)
+	}
+
+	a.SetHold("")
+	if keys, err := c.List(); err != nil || len(keys) != 1 {
+		t.Errorf("released: %d keys, %v", len(keys), err)
+	}
+	if _, err := c.Sign(cert, loginData("alice", cert)); err != nil {
+		t.Errorf("released: %v", err)
+	}
+}

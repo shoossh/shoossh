@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/go-jose/go-jose/v4"
+	"github.com/shoossh/shoossh/internal/owner"
 )
 
 const (
@@ -149,10 +150,8 @@ func (s *KeySource) safeCache() error {
 		if p != s.CacheDir && !fi.Mode().IsRegular() {
 			return fmt.Errorf("%s is not a regular file", p)
 		}
-		if safeOwner(fi, 0) != nil {
-			if err := safeOwner(fi, os.Geteuid()); err != nil {
-				return fmt.Errorf("%s %v", p, err)
-			}
+		if err := owner.Check(fi, os.Geteuid(), 0); err != nil {
+			return fmt.Errorf("%s %v", p, err)
 		}
 	}
 	return nil

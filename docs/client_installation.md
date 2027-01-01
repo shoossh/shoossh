@@ -167,6 +167,8 @@ Instead of the Settings page (it opens in your browser on Linux) or command-line
 }
 ```
 
+Keep `/etc/shoossh` and `client.json` owned by root and not writable by anyone else (modes 755 and 644). Otherwise nobody on the computer can use shoossh until it's fixed, and the tray's menu says why. Your own `settings.json` must not be writable by anyone else either.
+
 On the **Directory** tab in Settings, **Import** fills the boxes in from a [setup file](#setup-file), and so does pasting its text into one of them.
 
 ### Connect

@@ -276,6 +276,8 @@ Both can also be filled in from a **setup file** an administrator hands out: JSO
 3. **The installer's defaults** (Windows): the same values under `HKEY_CURRENT_USER\SOFTWARE\shoossh`.
 4. **Environment variables**: `SHOOSSH_TENANT`, `SHOOSSH_CLIENT_ID`, `SHOOSSH_API_SCOPE`, `SHOOSSH_CONFIRM_LOGINS`, `SHOOSSH_PRIVILEGED_REQUESTS`, `SHOOSSH_LOCKED_REQUESTS` and `SHOOSSH_SILENT_SIGN_IN`.
 
+On Linux, shoossh stops if someone else could change these files, as `ssh` does for `~/.ssh/config`. `client.json` and its folder must be owned by root, not be writable by group or others, and not be symlinks. Your `settings.json` must be owned by you or root, and not be writable by group or others. Otherwise shoossh doesn't sign in, renew, save settings or offer any keys, including those added with `ssh-add`. It says which file is at fault in the tray's menu, in Settings and in the log, and doesn't change it. Going on without the file would drop whatever it restricts. The agent checks every 5 seconds, so it carries on once the file is fixed. On Windows, the policy is in a part of the registry only administrators can change, and your settings are in your profile.
+
 `shoossh login` uses the same settings when `--tenant` and `--client-id` aren't given. There's no setting for which accounts to log in as: you name the account in `ssh <account>@<host>`, and the host's verifier decides whether you may use it.
 
 **Installing on Windows.** `packaging/windows/build.sh` builds `dist/shoossh-<version>-x64.msi` with `wixl` from msitools (`apt install wixl` on Debian). The MSI installs for the current user only, so it needs no administrator rights. It:

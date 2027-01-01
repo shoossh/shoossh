@@ -736,6 +736,9 @@ var errNoSettings = errors.New("no sign-in settings yet")
 // and a new computer behaves the same. The key stays where it is.
 func (t *trayApp) signInOptions() (signInOptions, error) {
 	r, _ := settings.Load(t.g.dir)
+	if r.Unsafe != nil {
+		return signInOptions{}, r.Unsafe
+	}
 	if !r.Complete() {
 		return signInOptions{}, errNoSettings
 	}

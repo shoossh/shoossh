@@ -30,9 +30,7 @@ func newPage(t *testing.T, policy string) (*settingsPage, string, string) {
 		t.Setenv(n, "")
 	}
 	dir := t.TempDir()
-	old := settings.PolicyFile
-	settings.PolicyFile = filepath.Join(dir, "policy.json")
-	t.Cleanup(func() { settings.PolicyFile = old })
+	usePolicy(t, dir)
 	if policy != "" {
 		os.WriteFile(settings.PolicyFile, []byte(policy), 0o644)
 	}

@@ -26,7 +26,7 @@ const confirmTitle = "shoossh: allow this?"
 
 // confirmRecheck is how often the agent re-reads the confirm_logins
 // setting, so a change in Settings or in policy applies without a restart.
-const confirmRecheck = 5 * time.Second
+var confirmRecheck = 5 * time.Second
 
 // keepConfirmMode sets the agent's confirm mode to the stricter of floor
 // (--confirm) and the confirm_logins setting, and its privileged mode to
@@ -34,15 +34,36 @@ const confirmRecheck = 5 * time.Second
 // heeds the screen lock to the locked_requests setting. It does so
 // before returning, so they apply from the first request; then keeps them
 // up to date until ctx is done.
-func keepConfirmMode(ctx context.Context, g *globalFlags, a *agent.Agent, floor agent.ConfirmMode, priv *privilege, logger *log.Logger) {
+//
+// While someone else could change a settings file, it keeps the agent from
+// answering at all (SetHold), and calls held when that starts or ends.
+func keepConfirmMode(ctx context.Context, g *globalFlags, a *agent.Agent, floor agent.ConfirmMode, priv *privilege, logger *log.Logger, held func()) {
 	ask := confirmer(logger)
 	var current agent.ConfirmMode
 	var currentPriv agent.PrivilegedMode
 	screen := screenLock(screenLocked, logger)
 	currentLocked := ""
+	hold := ""
 	on := func() bool { return !priv.active(time.Now()).IsZero() }
 	apply := func() {
 		r, _ := settings.Load(g.dir) // invalid values are dropped, with warnings logged elsewhere
+		if r.Unsafe != nil {
+			if why := r.Unsafe.Error(); why != hold {
+				a.SetHold(why)
+				hold = why
+				logger.Printf("not signing in or answering requests for keys: %s", why)
+				held()
+			}
+			return
+		}
+		if hold != "" {
+			defer func() { // once the settings below apply
+				a.SetHold("")
+				hold = ""
+				logger.Printf("the settings files are safe again: answering requests for keys")
+				held()
+			}()
+		}
 		pm, _ := agent.ParsePrivilegedMode(r.PrivilegedRequests)
 		if pm != currentPriv {
 			a.SetPrivileged(pm, on)
@@ -79,8 +100,8 @@ func keepConfirmMode(ctx context.Context, g *globalFlags, a *agent.Agent, floor 
 		}
 	}
 	apply()
+	t := time.NewTicker(confirmRecheck)
 	go func() {
-		t := time.NewTicker(confirmRecheck)
 		defer t.Stop()
 		for {
 			select {

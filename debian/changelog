@@ -14,6 +14,13 @@ shoossh (0.4.1) unstable; urgency=medium
     again. The log says so.
   * /var/cache/shoossh is deleted and created again each time the package is
     installed, upgraded or reconfigured.
+  * On Linux, shoossh doesn't sign in or answer requests for keys while
+    someone else could change its settings: /etc/shoossh/client.json and its
+    folder must be root's, and the user's settings.json theirs or root's,
+    and neither writable by group or others. It says which file and why, in
+    the tray's menu, in Settings and in the log, changes nothing, and
+    carries on within seconds once it's fixed. ssh treats ~/.ssh/config the
+    same way.
   * The log says so when a login or sudo is refused because the
     configuration can't be used.
 

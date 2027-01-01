@@ -237,14 +237,13 @@ func (a *Agent) SetBindLog(f func(BindEvent)) {
 // server's signature, and whether it is forwarding requests from it.
 const sessionBindExt = "session-bind@openssh.com"
 
-// List lists the agent's keys, and logs it when the screen lock holds them
-// back: ssh then gives up without asking to sign, so the sign log has
+// List lists the agent's keys, and logs it when they're held back: ssh then gives up without asking to sign, so the sign log has
 // nothing. Requests on the control socket aren't logged: the tray lists
 // the keys there every few seconds for its menu.
 func (c *conn) List() ([]*sshagent.Key, error) {
-	keys, screenLocked := c.Agent.list()
-	if screenLocked && !c.control {
-		c.Agent.tell("keys requested while this computer is locked: none offered")
+	keys, held := c.Agent.list()
+	if held != nil && !c.control {
+		c.Agent.tell("keys requested, but none offered: %s", whyHeld(held))
 	}
 	return keys, nil
 }
@@ -257,8 +256,8 @@ func (c *conn) Extension(name string, contents []byte) ([]byte, error) {
 			return c.Agent.controlExtension(name, contents)
 		}
 		reply, err := c.Agent.Extension(name, contents)
-		if errors.Is(err, ErrScreenLocked) { // the PAM certificates: nothing else gives this
-			c.Agent.tell("PAM certificates requested while this computer is locked: refused")
+		if errors.Is(err, ErrScreenLocked) || errors.Is(err, ErrHeld) { // the PAM certificates: nothing else gives these
+			c.Agent.tell("PAM certificates requested, but refused: %s", whyHeld(err))
 		}
 		return reply, err
 	}
@@ -379,8 +378,8 @@ func (c *conn) sign(key ssh.PublicKey, data []byte, flags sshagent.SignatureFlag
 	}
 	added, err := c.Agent.signable(key)
 	if err != nil {
-		if errors.Is(err, ErrScreenLocked) {
-			ev.Refused = "this computer is locked"
+		if errors.Is(err, ErrScreenLocked) || errors.Is(err, ErrHeld) {
+			ev.Refused = whyHeld(err)
 		}
 		return nil, err
 	}

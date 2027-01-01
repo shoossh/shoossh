@@ -91,6 +91,11 @@ const (
 type Resolved struct {
 	Settings
 	From map[string]Source
+	// Unsafe is set if someone else could have changed a settings file.
+	// Then there are no values, and shoossh must neither sign in nor
+	// answer requests for keys: going on without the file would drop what
+	// it restricts.
+	Unsafe error
 }
 
 // Locked reports whether the organisation's policy sets field, so the user
@@ -107,8 +112,12 @@ const FileName = "settings.json"
 
 // Load resolves the settings for the shoossh directory dir. Problems with
 // a source (an unreadable file, a value that isn't valid) are returned as
-// warnings, and that value is skipped; they never stop the others.
+// warnings, and that value is skipped; they never stop the others. But if
+// someone else could have changed a file, nothing is used: see Unsafe.
 func Load(dir string) (Resolved, []error) {
+	if err := checkFiles(filepath.Join(dir, FileName)); err != nil {
+		return Resolved{From: map[string]Source{}, Unsafe: err}, []error{err}
+	}
 	var warnings []error
 	type layer struct {
 		from Source
@@ -245,6 +254,9 @@ func SaveUser(dir string, s Settings) error {
 
 // ReadUser returns the user's own settings, as saved.
 func ReadUser(dir string) (Settings, error) {
+	if err := checkFiles(filepath.Join(dir, FileName)); err != nil {
+		return Settings{}, err
+	}
 	return readFile(filepath.Join(dir, FileName))
 }
 

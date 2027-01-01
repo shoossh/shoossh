@@ -15,6 +15,7 @@ import (
 	"github.com/shoossh/shoossh/internal/entra"
 	"github.com/shoossh/shoossh/internal/secret"
 	"github.com/shoossh/shoossh/internal/session"
+	"github.com/shoossh/shoossh/internal/settings"
 )
 
 // The sign-in is never written to disk. The running agent holds it in
@@ -176,6 +177,9 @@ func (h *tokenHolder) token(ctx context.Context, scopes []string, allowUnbound, 
 	defer h.mu.Unlock()
 	if h.rt == nil && h.signedOut {
 		return nil, nil, nil, fmt.Errorf("%w: %w", agent.ErrSignInRequired, agent.ErrSignedOut)
+	}
+	if r, _ := settings.Load(h.g.dir); r.Unsafe != nil {
+		return nil, nil, nil, r.Unsafe
 	}
 	tok, s, key, err := h.withoutRefresh(ctx, scopes)
 	if tok != nil || err != nil {
