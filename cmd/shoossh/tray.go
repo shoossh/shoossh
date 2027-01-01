@@ -161,10 +161,14 @@ type trayApp struct {
 	signingIn bool
 	// signInUntil is when the sign-in under way times out (traySignInLimit).
 	signInUntil time.Time
+	// inBrowser: that sign-in has gone to the browser, rather than still
+	// trying silently.
+	inBrowser   bool
 	signInError string
 	// signInFailed: the last sign-in failed, so the next asks which account.
 	signInFailed bool
-	// autoSignInDone: the tray has already signed in once by itself.
+	// autoSignInDone: the tray has already signed in once by itself. With
+	// silent sign-in, once since it last had a certificate.
 	autoSignInDone bool
 }
 
@@ -252,7 +256,7 @@ func (t *trayApp) onReady() {
 					t.startSignIn()
 				}
 			case <-t.signInOther.ClickedCh:
-				t.beginSignIn(true)
+				t.beginSignIn(true, false)
 			case <-t.settingsItem.ClickedCh:
 				t.settings.open()
 			case <-t.signOut.ClickedCh:
@@ -377,8 +381,15 @@ func (t *trayApp) refresh() {
 	t.mu.Lock()
 	inProcess, agentErr := t.renewer != nil, t.agentErr
 	signingIn, signInErr, signInUntil := t.signingIn, t.signInError, t.signInUntil
+	inBrowser := t.inBrowser
+	if running && st != nil && st.Silent && st.State == agent.StateOK {
+		// If renewing it ever needs the user, open the browser again.
+		t.autoSignInDone = false
+	}
 	t.mu.Unlock()
-	if signingIn {
+	if signingIn && !inBrowser {
+		v = v.SigningInSilently()
+	} else if signingIn {
 		// The icon, tooltip and headline say the browser is waiting.
 		v = v.SigningIn(signInUntil)
 	}
@@ -400,7 +411,9 @@ func (t *trayApp) refresh() {
 	// click.
 	// Without running: on a fresh install there's no key yet, so no agent;
 	// the first sign-in creates the key and starts it.
-	if v.SignInNeeded && !v.SignedOut && !signingIn && !t.autoSignInDone {
+	// Where Windows signs the user in, this is for when it can't; wait then
+	// for the screen to be unlocked, for the browser to be seen.
+	if v.SignInNeeded && !v.SignedOut && !signingIn && !t.autoSignInDone && !t.awayFromScreen() {
 		_, err := t.signInOptions()
 		switch autoStart(err, t.quiet) {
 		case autoOpenSettings:
@@ -412,8 +425,8 @@ func (t *trayApp) refresh() {
 			t.logger.Printf("nothing set up yet; waiting for Settings… or Sign in…")
 		case autoSignIn:
 			t.autoSignInDone = true
-			t.logger.Printf("signing in automatically, as the agent holds no refresh token")
-			t.startSignIn()
+			t.logger.Printf("signing in automatically, as the agent has no sign-in")
+			t.beginSignIn(false, true)
 		}
 	}
 
@@ -755,7 +768,53 @@ func (t *trayApp) signInOptions() (signInOptions, error) {
 	}, nil
 }
 
-func (t *trayApp) startSignIn() { t.beginSignIn(false) }
+func (t *trayApp) startSignIn() { t.beginSignIn(false, false) }
+
+// awayFromScreen reports whether an automatic sign-in should wait for the
+// user to unlock the computer.
+func (t *trayApp) awayFromScreen() bool {
+	if !silentAllowed(t.g.dir) {
+		return false
+	}
+	locked, err := screenLocked()
+	return err == nil && locked
+}
+
+// signInSilently has the agent sign in without the browser. If it can't,
+// it returns the scopes for a browser sign-in without a refresh token, or
+// nil for one with.
+func (t *trayApp) signInSilently(ctx context.Context, opts signInOptions, auto bool) (done bool, noRefresh []string, err error) {
+	if agent.Ping(t.agentAddress()) != nil {
+		// A new computer: the agent needs a key before it can start.
+		if _, _, _, err := keystore.OpenOrCreate(t.g.dir, opts.store); err != nil {
+			return false, nil, err
+		}
+		t.restartAgent()
+	}
+	reply, err := silentFromAgent(ctx, t.g, !auto)
+	if ctx.Err() != nil {
+		return false, nil, ctx.Err()
+	}
+	if err != nil {
+		t.logger.Printf("sign in silently: %v", err)
+		return false, nil, nil
+	}
+	if reply.SignedIn {
+		t.logger.Printf("signed in through Windows")
+		return true, nil, nil
+	}
+	t.logger.Printf("signing in in the browser: %s", reply.Reason)
+	return false, reply.browserScopes(opts.apiScopes[0]), nil
+}
+
+// restartAgent starts this process's agent now, if none is running, rather
+// than at the next retry.
+func (t *trayApp) restartAgent() {
+	t.mu.Lock()
+	t.lastStart = time.Time{}
+	t.mu.Unlock()
+	t.superviseAgent()
+}
 
 // stopSignIn cancels the sign-in under way, and reports whether there was one.
 func (t *trayApp) stopSignIn() bool {
@@ -769,9 +828,11 @@ func (t *trayApp) stopSignIn() bool {
 	return true
 }
 
-// beginSignIn starts a sign-in in the browser; choose asks Entra for the
-// account chooser.
-func (t *trayApp) beginSignIn(choose bool) {
+// beginSignIn starts a sign-in: silently if it can, and otherwise in the
+// browser. choose asks Entra for the account chooser, so it's always in the
+// browser, and brings a refresh token, as the account may not be Windows'.
+// auto means nobody asked for it just now.
+func (t *trayApp) beginSignIn(choose, auto bool) {
 	opts, err := t.signInOptions()
 	if choose {
 		opts.prompt, opts.loginHint = "select_account", ""
@@ -792,7 +853,8 @@ func (t *trayApp) beginSignIn(choose bool) {
 		t.mu.Unlock()
 		return
 	}
-	t.signingIn, t.signInError = true, ""
+	silent := !choose && silentAllowed(t.g.dir)
+	t.signingIn, t.signInError, t.inBrowser = true, "", !silent
 	t.signInUntil = time.Now().Add(traySignInLimit)
 	t.mu.Unlock()
 	t.logger.Printf("signing in")
@@ -806,19 +868,37 @@ func (t *trayApp) beginSignIn(choose bool) {
 		t.mu.Lock()
 		t.cancelSignIn = cancel
 		t.mu.Unlock()
-		s, _, rt, err := signIn(ctx, t.g, opts)
-		if err == nil && agent.Ping(t.agentAddress()) != nil {
+		var s *session.Session
+		var in browserTokens
+		var err error
+		done := false
+		if silent {
+			done, opts.noRefresh, err = t.signInSilently(ctx, opts, auto)
+		}
+		if !done && err == nil {
+			if silent {
+				t.mu.Lock()
+				t.inBrowser = true
+				t.mu.Unlock()
+				t.poke()
+				// Not on a computer that can't sign in silently, where the
+				// browser opens at each start as it always has.
+				st, _ := agent.ReadStatus(t.g.agentStatusPath())
+				if auto && (opts.noRefresh != nil || st != nil && st.Silent) {
+					notifyUser("shoossh needs you to sign in", "Finish signing in in your browser, to keep SSH logins working.")
+				}
+			}
+			s, _, in, err = signIn(ctx, t.g, opts)
+		}
+		if !done && err == nil && agent.Ping(t.agentAddress()) != nil {
 			// The first sign-in made the key the agent needs: start it now
 			// rather than at the next retry, to hand it the sign-in.
-			t.mu.Lock()
-			t.lastStart = time.Time{}
-			t.mu.Unlock()
-			t.superviseAgent()
+			t.restartAgent()
 		}
-		if err == nil {
+		if !done && err == nil {
 			// The agent, in this process or another, keeps the sign-in in
 			// memory; nothing writes it to disk.
-			err = handToAgent(t.g, s, rt)
+			err = in.handToAgent(t.g, s)
 		}
 		t.mu.Lock()
 		t.signingIn, t.cancelSignIn = false, nil

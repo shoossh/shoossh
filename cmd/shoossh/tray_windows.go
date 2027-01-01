@@ -66,6 +66,53 @@ func broadcastEnvironmentChange() {
 		hwndBroadcast, wmSettingChange, 0, uintptr(unsafe.Pointer(env)), smtoAbortIfHung, 2000, uintptr(unsafe.Pointer(&result)))
 }
 
+// notifyUser shows a notification from shoossh's tray icon. Failing is
+// harmless: the icon and menu say the same.
+func notifyUser(title, text string) {
+	const (
+		nimModify = 1
+		nifInfo   = 0x10
+		iconID    = 100 // the tray library's, as is its window's class
+	)
+	// NOTIFYICONDATAW.
+	type notifyIconData struct {
+		Size                       uint32
+		Wnd                        windows.HWND
+		ID, Flags, CallbackMessage uint32
+		Icon                       windows.Handle
+		Tip                        [128]uint16
+		State, StateMask           uint32
+		Info                       [256]uint16
+		Timeout                    uint32
+		InfoTitle                  [64]uint16
+		InfoFlags                  uint32
+		GuidItem                   windows.GUID
+		BalloonIcon                windows.Handle
+	}
+	class, _ := windows.UTF16PtrFromString("SystrayClass")
+	findWindow := user32.NewProc("FindWindowExW")
+	var wnd uintptr
+	for {
+		// Other programs use the library too: find this process's window.
+		if wnd, _, _ = findWindow.Call(0, wnd, uintptr(unsafe.Pointer(class)), 0); wnd == 0 {
+			return
+		}
+		var pid uint32
+		if _, err := windows.GetWindowThreadProcessId(windows.HWND(wnd), &pid); err == nil && pid == windows.GetCurrentProcessId() {
+			break
+		}
+	}
+	d := notifyIconData{Wnd: windows.HWND(wnd), ID: iconID, Flags: nifInfo}
+	d.Size = uint32(unsafe.Sizeof(d))
+	copyText := func(to []uint16, s string) {
+		u, _ := windows.UTF16FromString(s)
+		copy(to[:len(to)-1], u) // the last stays 0
+	}
+	copyText(d.InfoTitle[:], title)
+	copyText(d.Info[:], text)
+	windows.NewLazySystemDLL("shell32.dll").NewProc("Shell_NotifyIconW").Call(nimModify, uintptr(unsafe.Pointer(&d)))
+}
+
 // tellAlreadyRunning: on Windows the log says it; the icon is there to see.
 func tellAlreadyRunning() {}
 

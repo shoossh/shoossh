@@ -78,6 +78,12 @@ type Config struct {
 	// Scheme is the proof-of-possession scheme. Defaults to SchemeSHR.
 	Scheme Scheme
 
+	// NoRefresh, if set, signs in without asking for a refresh token. The
+	// browser gets an access token for each of these API scopes instead,
+	// one after the other: an access token is for one scope's use alone.
+	// The first must work; the rest may not. Only for SchemeSHR.
+	NoRefresh []string
+
 	// Issuer overrides the issuer derived from TenantID. For tests.
 	Issuer string
 	// RedirectPort, if set, is the local port for the sign-in callback, for

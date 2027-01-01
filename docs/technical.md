@@ -129,16 +129,36 @@ Access tokens are short-lived. Before each one expires, the agent refreshes agai
 - **Entra ignores DPoP.** For a public client it issues plain bearer tokens.
 - **The refresh token is not bound to the key.** With SHR, the token request only names the key, and nothing in it is signed by the key. Entra accepts the refresh token with a request naming a different key, and issues an access token bound to that key.
 
-So a stolen access token is useless without the key, but a stolen **refresh token** is enough to get access tokens for a key of the thief's own, and to log in. An Entra refresh token lasts up to 90 days, and each use returns a new one with 90 days of its own, without cancelling the old one. So a thief could keep a stolen token going for as long as Entra allows. That is why shoossh never writes the refresh token to disk. Only the running agent (or the tray, which runs it) holds it, in memory:
+#### With a refresh token: Linux, and Windows when it can't vouch for you
+
+A stolen access token is useless without the key, but a stolen **refresh token** is enough to get access tokens for a key of the thief's own, and to log in. An Entra refresh token lasts up to 90 days, and each use returns a new one with 90 days of its own, without cancelling the old one. So a thief could keep a stolen token going for as long as Entra allows. That is why shoossh never writes the refresh token to disk. Only the running agent (or the tray, which runs it) holds it, in memory:
 
 - `shoossh login` and the tray's **Sign in…** hand the new refresh token to the agent over its pipe or socket, which only your account can open. Other commands, such as `shoossh token` and `shoossh ssh-cert`, ask the agent for an access token. No request ever returns the refresh token itself.
 - It's **only ever sent to the address it came from**, the token endpoint that issued it. Nothing about that address is built in, so the rule is the same for any identity provider. The token and its address are one sealed value (`internal/entra/refresh.go`), in memory and when `shoossh login` hands it to the agent, and the code that sends it takes no other address. It doesn't follow redirects, the agent takes only an `https` address, and checks each request's address once more just before it goes out. A replacement token is tied to the same address.
 - On Windows the token is encrypted in memory with `CryptProtectMemory`, decrypted only while a request is sent, so it doesn't appear in crash dumps, the page file or the hibernation file. On Linux the agent marks itself non-dumpable, so other programs running as you can't attach a debugger or read its memory (root still can), and it writes no core dumps.
 - When the agent stops, or the computer restarts, the token is gone, and you sign in again. The tray does that by itself when it starts. It doesn't force the account picker, so if the browser is still signed in to Microsoft, the sign-in usually finishes without a prompt.
 
-This leaves nothing on disk for someone to copy: other users, someone reading the disk offline, or malware that only reads files. It doesn't stop malware running as you from asking the agent for access tokens, just as it can ask the agent to sign SSH logins. Windows' own sign-in broker (WAM), which binds refresh tokens to the device, would make a stolen token useless elsewhere.
+This leaves nothing on disk for someone to copy: other users, someone reading the disk offline, or malware that only reads files. It doesn't stop malware running as you from asking the agent for access tokens, just as it can ask the agent to sign SSH logins. On Windows, silent sign-in (below) does away with the refresh token.
 
 **If a refresh token may have been stolen,** have an Entra administrator open the user and choose **Revoke sessions**. Signing out of shoossh isn't enough: it only makes the agent forget its own copy. Access tokens already issued keep working until they expire, usually within about an hour; to block logins to a server at once, remove the person's grants there. To limit how long a stolen token can be used at all, set a sign-in frequency with [Conditional Access](idp_registration.md#7-conditional-access-recommended): an app can't ask Entra for a shorter refresh token.
+
+#### Without one: silent sign-in on Windows
+
+On a Windows computer joined to Entra, or with a work account added, the agent signs in afresh for every pass and **never asks for a refresh token** (`internal/entra/silent.go`, `cmd/shoossh/silent.go`). Windows holds the lasting sign-in, its primary refresh token, tied to the computer's TPM where it has one.
+
+1. The agent starts an ordinary authorization code sign-in, with PKCE, `prompt=none`, the last account as `login_hint`, and no `offline_access`. It makes the request itself: no browser opens.
+2. For each address it asks at, it gets proof of the Windows sign-in from `IProofOfPossessionCookieInfoManager`, the interface Edge uses, and sends it as the headers `x-ms-RefreshTokenCredential` and `x-ms-DeviceCredential`. A proof is a credential for a few minutes. It goes only to the scheme and host of the sign-in endpoint; a redirect anywhere else ends the attempt. If Entra wants its own nonce in the proof, the agent gets one and tries once more.
+3. It reads the code from Entra's redirect to `http://localhost/login-callback`, without opening that address, and exchanges it for an access token bound to shoossh's key. It does the same again for the `pam.login` scope.
+
+It does this when it starts and at each renewal, 15 minutes before a pass expires.
+
+- **If Entra declines,** such as for MFA, the tray shows a notification and opens the browser, once the screen is unlocked. That sign-in asks for no refresh token either: it gets an access token, and a second for PAM if the agent has had one before, and the agent tries silently again at the next renewal. If nobody signs in, the agent asks Entra again every 15 minutes.
+- **If Entra can't be reached,** or answers with a server error, the agent retries, and doesn't open the browser.
+- **The account never changes by itself.** The ID token's `sub` must be that of the current sign-in or, when starting, of the last account used. If Windows is signed in as someone else, the agent doesn't switch: the browser opens instead.
+- **Signing out lasts** until you choose **Sign in…**, even if the computer restarts.
+- **A refresh token is used as above** when Windows has no work account to vouch for, when you sign in with an account that isn't Windows', with the `dpop` scheme, or with `silent_sign_in` set to `off`. If Windows turns out to be able to sign in that same account, the agent drops the refresh token.
+
+This takes away what a thief could carry off and use for months. It doesn't stop malware running as you: it can ask Windows for the same proofs, with or without shoossh, or ask the agent.
 
 ([MSAL: proof-of-possession tokens](https://learn.microsoft.com/en-us/entra/msal/dotnet/advanced/proof-of-possession-tokens))
 
@@ -251,10 +271,10 @@ Both can also be filled in from a **setup file** an administrator hands out: JSO
 
 **Where settings come from.** Each value is taken from the first of these that sets it:
 
-1. **Your organisation's policy**, shown read-only in Settings. On Windows, string values `TenantId`, `ClientId`, `ApiScope`, `ConfirmLogins`, `PrivilegedRequests` and `LockedRequests` under `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\shoossh`, set by Group Policy or Intune. Elsewhere, `/etc/shoossh/client.json`, in the same form as the user's file.
+1. **Your organisation's policy**, shown read-only in Settings. On Windows, string values `TenantId`, `ClientId`, `ApiScope`, `ConfirmLogins`, `PrivilegedRequests`, `LockedRequests` and `SilentSignIn` under `HKEY_LOCAL_MACHINE\SOFTWARE\Policies\shoossh`, set by Group Policy or Intune. Elsewhere, `/etc/shoossh/client.json`, in the same form as the user's file.
 2. **Your own settings**, from Settings, in `settings.json` in the shoossh settings folder. An empty box means "use the value below", and the page shows what that is.
 3. **The installer's defaults** (Windows): the same values under `HKEY_CURRENT_USER\SOFTWARE\shoossh`.
-4. **Environment variables**: `SHOOSSH_TENANT`, `SHOOSSH_CLIENT_ID`, `SHOOSSH_API_SCOPE`, `SHOOSSH_CONFIRM_LOGINS`, `SHOOSSH_PRIVILEGED_REQUESTS` and `SHOOSSH_LOCKED_REQUESTS`.
+4. **Environment variables**: `SHOOSSH_TENANT`, `SHOOSSH_CLIENT_ID`, `SHOOSSH_API_SCOPE`, `SHOOSSH_CONFIRM_LOGINS`, `SHOOSSH_PRIVILEGED_REQUESTS`, `SHOOSSH_LOCKED_REQUESTS` and `SHOOSSH_SILENT_SIGN_IN`.
 
 `shoossh login` uses the same settings when `--tenant` and `--client-id` aren't given. There's no setting for which accounts to log in as: you name the account in `ssh <account>@<host>`, and the host's verifier decides whether you may use it.
 

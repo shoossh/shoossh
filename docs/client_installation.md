@@ -191,7 +191,7 @@ To save people typing three long IDs, an administrator can hand out a small setu
 }
 ```
 
-It can also suggest `confirm_logins`, `privileged_requests` and `locked_requests`, with the values described under [Confirming logins](#confirming-logins), [Privileged access](#privileged-access) and [While the computer is locked](#while-the-computer-is-locked). It's the same form as `/etc/shoossh/client.json`.
+It can also suggest `confirm_logins`, `privileged_requests`, `locked_requests` and `silent_sign_in`, with the values described under [Confirming logins](#confirming-logins), [Privileged access](#privileged-access) and [While the computer is locked](#while-the-computer-is-locked). It's the same form as `/etc/shoossh/client.json`.
 
 In **Settings**, on the **Directory** tab, **Import…** (Windows) or **Import** (Linux) opens the file, or the person pastes its text into any of the three boxes. shoossh checks every value, fills the boxes in, and saves nothing until the person chooses **Save** or **Save and sign in**. Values set by your organisation's policy stay as they are. A misspelt name or a malformed ID is refused, with the reason, rather than half-used.
 
@@ -263,9 +263,20 @@ SSH logins get the same two timed buttons when OpenSSH's session binding proves 
 
 shoossh is sure when the request comes through agent forwarding from the same server (OpenSSH 8.9 or later), or from a program on your own computer, checked against its own host keys. If a request names one server but comes through another, as a relay would, the pop-up warns you and offers only Yes and No; that's also what you see for a sudo two hops away. With PuTTY or an older OpenSSH, it can't tell, so it offers only Yes and No. With **Privileged requests** set to `ask`, sudo is never allowed for a while.
 
+## Signing in through Windows
+
+If your Windows computer is joined to your organisation, or has your work account added (**Settings → Accounts → Access work or school**), shoossh signs in with that, both at the start and for each new pass. The browser doesn't open, and shoossh holds no refresh token that someone could steal.
+
+Sometimes Microsoft needs something from you, such as MFA. shoossh then shows a notification and opens the browser. If the computer is locked, it waits until you unlock it.
+
+The browser is also used if Windows is signed in with a different account from the one you last used in shoossh. To change account, choose **Sign in with another account…** in the tray.
+
+If the browser opens at nearly every renewal, about once an hour, your organisation's sign-in rules want more than Windows can show them. Switch this off: set **Signing in** in Settings to **Always use the browser**. Administrators can set the policy value `SilentSignIn` to `off` (or `on`), and a setup file can have `"silent_sign_in": "off"`.
+
 ## Good to know
 
-- **Your sign-in isn't saved to disk.** After you restart the computer, or quit the tray app, you sign in again. The tray app does this by itself when it starts, often without a prompt if your browser is still signed in to Microsoft.
+- **On Windows, shoossh uses your Windows sign-in** if it can, so it needs no browser and keeps no lasting sign-in of its own (see [Signing in through Windows](#signing-in-through-windows)).
+- **Your sign-in isn't saved to disk.** Otherwise, after you restart the computer, or quit the tray app, you sign in again. The tray app does this by itself when it starts, often without a prompt if your browser is still signed in to Microsoft.
 - **Sign out** in the tray, or `shoossh logout`, ends your sign-in straight away. New SSH logins then need a new sign-in.
 - **Your other SSH keys can go in shoossh too.** Add them with `ssh-add`; they're kept in memory only, and offered after your shoossh pass (see the [tray manual](shoossh-tray.md#your-other-ssh-keys)).
 - **Your key stays on your computer.** On Windows it's created in the TPM chip and can't be copied off. On Linux it's a file in `~/.config/shoossh` that only you can read.

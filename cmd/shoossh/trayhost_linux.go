@@ -110,6 +110,13 @@ func trayShown(bus *dbus.Conn) (bool, error) {
 	return owned, err
 }
 
+// notifyUser is for silent sign-in, which Linux hasn't got.
+func notifyUser(title, text string) {
+	if bus, err := dbus.SessionBus(); err == nil {
+		notify(bus, title, text)
+	}
+}
+
 func notify(bus *dbus.Conn, title, text string) {
 	// App name, ID to replace, icon, title, text, buttons, hints, and how
 	// long to show it (the desktop's default). Failing is harmless.

@@ -13,7 +13,7 @@ Only one tray runs at a time. On Windows, starting it again does nothing; on Lin
 
 **No icon on Linux?** GNOME shows tray icons only with the AppIndicator extension. On Debian and Ubuntu, install `gnome-shell-extension-appindicator`, log out and back in, then run `gnome-extensions enable ubuntu-appindicators@ubuntu.com`. If you start shoossh by hand where its icon can't be shown, it tells you, and says what to do; at login it says so only in its log.
 
-If the tray stops unexpectedly, it starts again by itself after 5 seconds. Like any start, it then asks you to sign in in your browser, and keys you added with `ssh-add` need adding again, as they're kept only in memory. If it stops 5 times within 10 minutes, it stays stopped: start it from the Start menu once you've looked at the log. In Task Manager you'll see two `shoossh-tray.exe`: the tray, and a small one that starts it again.
+If the tray stops unexpectedly, it starts again by itself after 5 seconds. Like any start, it then signs you in again, in your browser unless Windows can do it, and keys you added with `ssh-add` need adding again, as they're kept only in memory. If it stops 5 times within 10 minutes, it stays stopped: start it from the Start menu once you've looked at the log. In Task Manager you'll see two `shoossh-tray.exe`: the tray, and a small one that starts it again.
 
 ## The first time
 
@@ -22,7 +22,7 @@ If the tray stops unexpectedly, it starts again by itself after 5 seconds. Like 
 3. Choose **Save and sign in**. Microsoft's sign-in page opens in your browser. Sign in with your work account, including any MFA.
 4. The browser says *You're signed in*, with the shoossh version, and the icon turns green.
 
-From then on, the tray signs you in by itself each time it starts, often without asking, if your browser is still signed in to Microsoft.
+From then on, the tray signs you in by itself each time it starts. On Windows it uses your Windows sign-in if it can, without the browser. Otherwise it opens the browser, which often doesn't ask for anything if it's still signed in to Microsoft.
 
 ## The icon
 
@@ -48,7 +48,7 @@ Below that:
 
 | Item | What it does |
 |---|---|
-| **Sign in…** / **Sign in again…** | Opens Microsoft's sign-in page in your browser. Use it after signing out, or when the icon is orange. If nothing is set up yet, it opens Settings first |
+| **Sign in…** / **Sign in again…** | Signs you in, through Windows if it can, or else on Microsoft's sign-in page in your browser. Use it after signing out, or when the icon is orange. If nothing is set up yet, it opens Settings first |
 | **Sign out** | Forgets your sign-in straight away. New SSH logins stop working until you sign in again. Sessions already open stay open |
 | **Settings…** | Opens Settings (see below) |
 | **Renew now** | Gets a fresh pass now, rather than waiting. Useful after an administrator changes your roles |
@@ -98,6 +98,7 @@ It has two tabs. It opens on **Directory** until shoossh is set up, and on **Gen
 - **Ask before each SSH login:** when shoossh should ask you before it lets a login go ahead (see the next section).
 - **Privileged requests:** what to do with privileged requests (see [Privileged access](#privileged-access)).
 - **While this computer is locked:** by default shoossh refuses every login and hides its keys until you unlock. Choose **Carry on as usual** if something must log in while you're away.
+- **Signing in** (Windows only): by default shoossh uses your Windows sign-in, and the browser only when Microsoft needs something from you. Choose **Always use the browser** to turn that off. See [Signing in through Windows](client_installation.md#signing-in-through-windows).
 
 **Directory**, which you can leave alone once it's set up:
 
@@ -180,15 +181,16 @@ With **Refuse them**, the Privileged access menu item is hidden, and `sudo` asks
 
 ## Your sign-in and your key
 
-- **Your sign-in isn't saved to disk.** It's kept only in the running tray. After a restart, or after you quit the tray, you sign in again; the tray does that by itself.
+- **Your sign-in isn't saved to disk.** It's kept only in the running tray. After a restart, or after you quit the tray, you sign in again; the tray does that by itself. When it signs in through Windows, it keeps only the current pass.
 - **Your key never leaves your computer.** On Windows it's made inside the computer's TPM chip, if it has one, and can't be copied off. Servers never see a password or a long-lived key, only a pass that lasts about an hour.
-- **Signing out** stops new logins at once. A pass already handed out expires within the hour.
+- **Signing out** stops new logins at once. On Windows you stay signed out, even after a restart, until you choose **Sign in…**. A pass already handed out expires within the hour.
 
 ## When something's wrong
 
 | You see | Try |
 |---|---|
 | Orange icon, *Sign-in required* | **Sign in…** |
+| A notification, *shoossh needs you to sign in* | Finish signing in in the browser. If it comes about every hour, see [Signing in through Windows](client_installation.md#signing-in-through-windows) |
 | *Sign-in failed: …* | Check the message; often the browser was closed early. **Sign in…** again |
 | *Sign in… (set up first)* | Open **Settings…** and fill in the three values |
 | Blue icon, *Renewal failed, retrying at …* | Usually a network problem; it retries by itself. Your pass still works until the time shown |

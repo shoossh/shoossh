@@ -93,7 +93,7 @@ Conditional Access needs Entra ID P1. Under **Protection → Conditional Access 
 - **Grant:** *Require multifactor authentication*. Authenticator push with number matching works well.
 - **Session → Sign-in frequency:** for example 8 to 12 hours, so people approve one MFA prompt per working day.
 
-When the sign-in frequency runs out, Entra refuses to renew the pass, and the shoossh tray app asks the user to sign in again. Sign-in frequency is also the way to limit how long a sign-in lasts: Entra no longer lets you set refresh token lifetimes directly.
+When the sign-in frequency runs out, Entra refuses to renew the pass, and the shoossh tray app asks the user to sign in again. Windows computers that are joined, or have the work account added, sign in through Windows for each pass, and the browser opens only when that isn't enough for your policies. Sign-in frequency is also the way to limit how long a sign-in lasts: Entra no longer lets you set refresh token lifetimes directly.
 
 ## Next
 

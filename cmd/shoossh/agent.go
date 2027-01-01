@@ -101,7 +101,7 @@ func runAgent(ctx context.Context, g *globalFlags, o agentOptions, logger *log.L
 	a.SetSignLog(signLogger(logger))
 	a.SetBindLog(bindLogger(logger))
 	a.SetAlwaysHosts(hostsFile(g.hostsPath()))
-	holder := &tokenHolder{g: g}
+	holder := &tokenHolder{g: g, margin: o.margin, logf: logger.Printf}
 	holder.serveExtensions(ctx, a)
 	address := o.address
 	if address == "" {
@@ -180,8 +180,21 @@ func runAgent(ctx context.Context, g *globalFlags, o agentOptions, logger *log.L
 		priv.set(time.Time{})
 		a.ClearCertificate()
 		a.ForgetHosts() // allowed for this sign-in, not the next
-		logger.Printf("signed out: refresh token, certificate and hosts allowed for a while forgotten")
+		logger.Printf("signed out: sign-in, certificate and hosts allowed for a while forgotten")
 		r.Kick() // publish the new state now
+	}
+	if silentAllowed(g.dir) {
+		// Signing in takes a moment: until then, the status mustn't be an
+		// earlier agent's. Signing out lasts until the user signs in again:
+		// without this, a restart would quietly undo it.
+		start := agent.Status{State: agent.StateStarting, Socket: address, ControlSocket: control, PID: pid, UpdatedAt: time.Now()}
+		if st, err := agent.ReadStatus(g.agentStatusPath()); err == nil && st.State == agent.StateSignedOut {
+			holder.signedOut, start.State = true, agent.StateSignedOut
+			logger.Printf("still signed out: waiting to be asked to sign in")
+		}
+		if err := agent.WriteStatus(g.agentStatusPath(), start); err != nil {
+			logger.Printf("write status: %v", err)
+		}
 	}
 	if ready != nil {
 		ready(address, r)
@@ -231,8 +244,8 @@ func logStatus(logger *log.Logger, s agent.Status, last agent.State) {
 }
 
 // issuer returns the agent's way of getting a new certificate, from the
-// refresh token it holds in memory. A new sign-in is handed over through
-// extSignIn and used at once.
+// refresh token it holds in memory, or by signing in silently. A new
+// sign-in is handed over through extSignIn and used at once.
 //
 // When the token holds role, it also issues a privileged certificate,
 // which lists the privileged principal too. Hosts that require privilege
@@ -269,7 +282,7 @@ func issuer(h *tokenHolder, p *privilege, role string, logger *log.Logger) func(
 			}
 		}
 		issued := &agent.Issued{Key: key, Cert: cert, PrivCert: privCert, Identity: certKeyID(s), Expires: tok.ExpiresAt,
-			Roles: roles, PrivilegedUntil: until}
+			Roles: roles, PrivilegedUntil: until, Silent: s.Silent}
 		pam.issue(ctx, h, s, key, role, issued)
 		return issued, nil
 	}

@@ -46,6 +46,14 @@ type tokenHolder struct {
 	why string
 	// signedOut: the user signed out, rather than never signing in
 	signedOut bool
+
+	// The rest is for signing in silently: see silent.go.
+	margin    time.Duration // how long before expiry passes are renewed
+	logf      func(string, ...any)
+	held      map[string]*heldToken // by scopeKey
+	refused   *silentRefusal        // why not silently, at the last attempt
+	silentAt  time.Time             // the last silent sign-in
+	pamWorked string                // the PAM scope, once there's been a token for it
 }
 
 // signOut forgets the sign-in. Access tokens already issued can't be
@@ -57,6 +65,7 @@ func (h *tokenHolder) signOut() {
 		h.rt = nil
 	}
 	h.s, h.why, h.signedOut = nil, "signed out", true
+	h.held, h.refused = nil, nil
 	h.mu.Unlock()
 	if h.onSignOut != nil {
 		h.onSignOut()
@@ -76,8 +85,36 @@ func (h *tokenHolder) set(s session.Session, rt entra.RefreshToken) error {
 	if h.rt != nil {
 		h.rt.Destroy()
 	}
+	s.Silent = false
 	h.rt, h.s = box, &s
-	h.signedOut = false
+	h.signedOut, h.held, h.refused = false, nil, nil
+	h.mu.Unlock()
+	if h.onChange != nil {
+		h.onChange()
+	}
+	return nil
+}
+
+// setTokens keeps a new sign-in that brought access tokens and no refresh
+// token. They're used until they're due for renewal, silently.
+func (h *tokenHolder) setTokens(s session.Session, tokens map[string]*entra.APIToken) error {
+	if len(s.APIScopes) == 0 || tokens[scopeKey(s.APIScopes)] == nil {
+		return errors.New("the sign-in has neither a refresh token nor an access token")
+	}
+	held := map[string]*heldToken{}
+	for scope, tok := range tokens {
+		if tok == nil || !tok.Binding.BoundTo(s.KeyThumbprint) {
+			return errors.New("the sign-in's access token isn't bound to its key")
+		}
+		held[scope] = &heldToken{tok: tok, fresh: true}
+	}
+	h.mu.Lock()
+	if h.rt != nil {
+		h.rt.Destroy()
+		h.rt = nil
+	}
+	s.Silent = true
+	h.s, h.held, h.signedOut, h.refused = &s, held, false, nil
 	h.mu.Unlock()
 	if h.onChange != nil {
 		h.onChange()
@@ -126,6 +163,11 @@ func (h *tokenHolder) accessToken(ctx context.Context, scopes []string, allowUnb
 // the one to ask for next time.
 func (h *tokenHolder) pamToken(ctx context.Context, scope string) (*entra.APIToken, error) {
 	tok, _, _, err := h.token(ctx, []string{scope}, false, false)
+	if err == nil {
+		h.mu.Lock()
+		h.pamWorked = scope
+		h.mu.Unlock()
+	}
 	return tok, err
 }
 
@@ -134,6 +176,10 @@ func (h *tokenHolder) token(ctx context.Context, scopes []string, allowUnbound, 
 	defer h.mu.Unlock()
 	if h.rt == nil && h.signedOut {
 		return nil, nil, nil, fmt.Errorf("%w: %w", agent.ErrSignInRequired, agent.ErrSignedOut)
+	}
+	tok, s, key, err := h.withoutRefresh(ctx, scopes)
+	if tok != nil || err != nil {
+		return tok, s, key, err
 	}
 	if h.rt == nil {
 		why := h.why
@@ -173,8 +219,79 @@ func (h *tokenHolder) token(ctx context.Context, scopes []string, allowUnbound, 
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	s := *h.s
-	return tok, &s, key, nil
+	current := *h.s
+	return tok, &current, key, nil
+}
+
+// withoutRefresh gets an access token without a refresh token: silently,
+// or one the browser sign-in brought. It returns neither a token nor an
+// error when there's only a refresh token to go by. The caller holds h.mu.
+func (h *tokenHolder) withoutRefresh(ctx context.Context, scopes []string) (*entra.APIToken, *session.Session, crypto.Signer, error) {
+	if osProofs == nil {
+		return nil, nil, nil, nil
+	}
+	own := len(scopes) == 0 // the sign-in's own scope, rather than another
+	if own && h.s != nil {
+		scopes = h.s.APIScopes
+	}
+	use := func(fresh bool) (*entra.APIToken, *session.Session, crypto.Signer) {
+		if h.s == nil {
+			return nil, nil, nil
+		}
+		tok := h.heldFor(scopes, fresh)
+		if tok == nil {
+			return nil, nil, nil
+		}
+		key, _, err := signInKey(h.g, h.s)
+		if err != nil {
+			return nil, nil, nil // another key since: it's no use
+		}
+		s := *h.s
+		return tok, &s, key
+	}
+	if tok, s, key := use(true); tok != nil {
+		return tok, s, key, nil
+	}
+	var failed error
+	if h.mayTrySilently() {
+		tok, s, key, err := h.silentToken(ctx, scopes)
+		var refusal *silentRefusal
+		switch {
+		case err == nil:
+			if own || h.s != nil && h.s.Silent {
+				if len(scopes) == 0 {
+					scopes = s.APIScopes
+				}
+				h.adopt(s, scopes, tok, false)
+			}
+			current := *s
+			return tok, &current, key, nil
+		case errors.As(err, &refusal):
+			if own {
+				h.refused = refusal
+				if h.logf != nil {
+					h.logf("can't sign in silently: %s", refusal.why)
+				}
+			}
+			failed = err
+		default:
+			failed = err
+		}
+	}
+	if tok, s, key := use(false); tok != nil {
+		return tok, s, key, nil
+	}
+	switch {
+	case h.rt != nil:
+		return nil, nil, nil, nil
+	case failed != nil && h.refused == nil, failed != nil && !own:
+		return nil, nil, nil, failed // it may work later; or it's only this scope
+	case h.refused != nil:
+		return nil, nil, nil, fmt.Errorf("%w: %s", agent.ErrSignInRequired, h.refused.why)
+	case h.s != nil:
+		return nil, nil, nil, fmt.Errorf("%w: silent sign-in is switched off", agent.ErrSignInRequired)
+	}
+	return nil, nil, nil, nil
 }
 
 // signInKey opens the key, and checks it's the one s was made with.
@@ -252,7 +369,10 @@ type accessTokenReply struct {
 // address (see entra.RefreshToken), in bytes so that each copy can be wiped.
 type signInRequest struct {
 	Session      session.Session `json:"session"`
-	RefreshToken []byte          `json:"refresh_token"`
+	RefreshToken []byte          `json:"refresh_token,omitempty"`
+	// Tokens are the access tokens, by scope, of a sign-in that brought no
+	// refresh token.
+	Tokens map[string]*entra.APIToken `json:"tokens,omitempty"`
 }
 
 // sessionReply is extSession's answer. It has no field for the refresh token.
@@ -270,6 +390,9 @@ func (h *tokenHolder) serveExtensions(ctx context.Context, a *agent.Agent) {
 			return nil, err
 		}
 		defer clear(req.RefreshToken)
+		if len(req.Tokens) > 0 {
+			return nil, h.setTokens(req.Session, req.Tokens)
+		}
 		rt, err := entra.Unseal(req.RefreshToken)
 		if err != nil {
 			return nil, err
@@ -280,6 +403,7 @@ func (h *tokenHolder) serveExtensions(ctx context.Context, a *agent.Agent) {
 		return json.Marshal(sessionReply{Session: h.session()})
 	})
 	a.AllowWhenLocked(extSession) // who, not what
+	h.serveSilentSignIn(ctx, a)
 	a.HandleExtension(extSignOut, func([]byte) ([]byte, error) {
 		h.signOut()
 		return nil, nil
@@ -327,16 +451,20 @@ var errNoAgent = errors.New("no shoossh agent is running; start the tray or 'sho
 
 // handToAgent gives the running agent a new sign-in to keep.
 func handToAgent(g *globalFlags, s *session.Session, rt entra.RefreshToken) error {
-	address := controlAddressFor(g)
-	if agent.Ping(address) != nil {
-		return errNoAgent
-	}
 	token, err := rt.Seal()
 	if err != nil {
 		return err
 	}
 	defer clear(token)
-	b, err := json.Marshal(signInRequest{Session: *s, RefreshToken: token})
+	return handOver(g, signInRequest{Session: *s, RefreshToken: token})
+}
+
+func handOver(g *globalFlags, req signInRequest) error {
+	address := controlAddressFor(g)
+	if agent.Ping(address) != nil {
+		return errNoAgent
+	}
+	b, err := json.Marshal(req)
 	if err != nil {
 		return err
 	}

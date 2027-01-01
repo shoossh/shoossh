@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/shoossh/shoossh/internal/entra"
 	"github.com/shoossh/shoossh/internal/settings"
 )
 
@@ -379,5 +380,29 @@ func TestSettingsPageLastSignIn(t *testing.T) {
 	o, err := p.t.signInOptions()
 	if err != nil || o.tenant != pageClient || o.clientID != pageTenant || len(o.apiScopes) != 1 || o.apiScopes[0] != "api://x/ssh.login" {
 		t.Errorf("with settings: %+v, %v", o, err)
+	}
+}
+
+// The silent sign-in setting is on the form only where it does something,
+// and saving the form elsewhere keeps it.
+func TestSettingsPageSilent(t *testing.T) {
+	_, u, dir := newPage(t, "")
+	pu, _ := url.Parse(u)
+	origin := "http://" + pu.Host
+	if err := settings.SaveUser(dir, settings.Settings{SilentSignIn: "off"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, body := get(t, u); strings.Contains(body, settings.SilentSignIn) {
+		t.Error("shown where it does nothing")
+	}
+	post(t, u, url.Values{"action": {"save"}}, origin)
+	if s, _ := settings.ReadUser(dir); s.SilentSignIn != "off" {
+		t.Errorf("saving lost it: %+v", s)
+	}
+	osProofs = func(string) ([]entra.Proof, error) { return nil, nil }
+	t.Cleanup(func() { osProofs = nil })
+	_, body := post(t, u, url.Values{"silent_sign_in": {"on"}, "action": {"save"}}, origin)
+	if s, _ := settings.ReadUser(dir); s.SilentSignIn != "on" || !strings.Contains(body, `<option value="on" selected>`) {
+		t.Errorf("saved %+v", s)
 	}
 }

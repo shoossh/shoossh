@@ -36,6 +36,7 @@ func (t *trayApp) exportSetup(get func(name string) string) (data []byte, proble
 	fill(&s.ConfirmLogins, settings.ConfirmLogins)
 	fill(&s.PrivilegedRequests, settings.PrivilegedRequests)
 	fill(&s.LockedRequests, settings.LockedRequests)
+	fill(&s.SilentSignIn, settings.SilentSignIn)
 	if s.Tenant == "" || s.ClientID == "" || s.APIScope == "" {
 		return nil, "Fill in the tenant ID, client ID and API scope first, then Export.", nil
 	}

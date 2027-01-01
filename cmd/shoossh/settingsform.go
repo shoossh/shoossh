@@ -91,6 +91,11 @@ var (
 		labels: []string{"Refuse logins and hide keys", "Carry on as usual"},
 		def:    settings.LockedDefault,
 	}
+	silentList = choiceList{
+		values: []string{settings.SilentOn, settings.SilentOff},
+		labels: []string{"Use my Windows sign-in, and the browser only when needed", "Always use the browser"},
+		def:    settings.SilentDefault,
+	}
 )
 
 // choices are the list's choices, with selected chosen; "" means the
@@ -124,6 +129,8 @@ const confirmHint = "A pop-up asks you to allow a login before shoossh signs it.
 const privilegedHint = "Privileged requests are logins a server allows only with privileged access, such as root, and sudo without a password. They need the access.privileged role. Each is asked about with a pop-up, unless you've switched privileged access on in the tray, or always asked about, or refused."
 
 const lockedHint = "Refusing stops programs in the background from logging in as you while you're away. Sessions already open carry on."
+
+const silentHint = "With your Windows sign-in, shoossh keeps nothing that could be stolen and used to sign in again. It needs a computer joined to your organisation, or with your work account added."
 
 // settingsFields describes the form: user is the user's own settings (or
 // what they typed), errs any errors to show beside fields.
@@ -164,10 +171,14 @@ func settingsFields(user settings.Settings, resolved settings.Resolved, errs map
 		}
 		return f
 	}
-	return append(fields,
+	fields = append(fields,
 		choice(settings.ConfirmLogins, "Ask before each SSH login", user.ConfirmLogins, confirmHint, confirmList),
 		choice(settings.PrivilegedRequests, "Privileged requests", user.PrivilegedRequests, privilegedHint, privilegedList),
 		choice(settings.LockedRequests, "While this computer is locked", user.LockedRequests, lockedHint, lockedList))
+	if osProofs != nil { // it does nothing elsewhere
+		fields = append(fields, choice(settings.SilentSignIn, "Signing in", user.SilentSignIn, silentHint, silentList))
+	}
+	return fields
 }
 
 // saveSettings checks the form's values, read with get, and saves them as
@@ -181,6 +192,10 @@ func (t *trayApp) saveSettings(get func(name string) string) (settings.Settings,
 	typed := formSettings(get)
 	if len(errs) > 0 {
 		return typed, errs
+	}
+	if osProofs == nil { // not on the form
+		own, _ := settings.ReadUser(t.g.dir)
+		s.SilentSignIn, _ = settings.CheckSilent(own.SilentSignIn)
 	}
 	if err := settings.SaveUser(t.g.dir, s); err != nil {
 		errs[settings.Tenant] = fmt.Sprintf("Couldn't save: %v", err)
@@ -203,7 +218,7 @@ func checkForm(get func(name string) string, resolved settings.Resolved) (settin
 	}
 	s := settings.Settings{Tenant: in(settings.Tenant), ClientID: in(settings.ClientID), APIScope: in(settings.APIScope),
 		ConfirmLogins: in(settings.ConfirmLogins), PrivilegedRequests: in(settings.PrivilegedRequests),
-		LockedRequests: in(settings.LockedRequests)}
+		LockedRequests: in(settings.LockedRequests), SilentSignIn: in(settings.SilentSignIn)}
 	errs := map[string]string{}
 	var err error
 	if s.Tenant != "" {
@@ -236,6 +251,11 @@ func checkForm(get func(name string) string, resolved settings.Resolved) (settin
 			errs[settings.LockedRequests] = err.Error()
 		}
 	}
+	if s.SilentSignIn != "" {
+		if s.SilentSignIn, err = settings.CheckSilent(s.SilentSignIn); err != nil {
+			errs[settings.SilentSignIn] = err.Error()
+		}
+	}
 	for k, v := range errs {
 		errs[k] = sentence(v)
 	}
@@ -256,6 +276,8 @@ func resolvedValue(r settings.Resolved, name string) string {
 		return r.PrivilegedRequests
 	case settings.LockedRequests:
 		return r.LockedRequests
+	case settings.SilentSignIn:
+		return r.SilentSignIn
 	}
 	return ""
 }
@@ -272,7 +294,8 @@ func sentence(s string) string {
 func formSettings(get func(name string) string) settings.Settings {
 	return settings.Settings{Tenant: get(settings.Tenant), ClientID: get(settings.ClientID),
 		APIScope: get(settings.APIScope), ConfirmLogins: get(settings.ConfirmLogins),
-		PrivilegedRequests: get(settings.PrivilegedRequests), LockedRequests: get(settings.LockedRequests)}
+		PrivilegedRequests: get(settings.PrivilegedRequests), LockedRequests: get(settings.LockedRequests),
+		SilentSignIn: get(settings.SilentSignIn)}
 }
 
 // textFields are the form's text boxes, where a setup file can be pasted.
@@ -313,6 +336,8 @@ func fillFromSetup(data []byte, source string, typed settings.Settings, pastedIn
 			out.PrivilegedRequests = v
 		case settings.LockedRequests:
 			out.LockedRequests = v
+		case settings.SilentSignIn:
+			out.SilentSignIn = v
 		}
 	}
 	if pastedInto != "" {
@@ -330,9 +355,10 @@ func fillFromSetup(data []byte, source string, typed settings.Settings, pastedIn
 		{settings.ConfirmLogins, "asking before logins", s.ConfirmLogins},
 		{settings.PrivilegedRequests, "privileged requests", s.PrivilegedRequests},
 		{settings.LockedRequests, "requests while locked", s.LockedRequests},
+		{settings.SilentSignIn, "signing in through Windows", s.SilentSignIn},
 	} {
 		switch {
-		case f.v == "":
+		case f.v == "", f.name == settings.SilentSignIn && osProofs == nil:
 		case resolved.Locked(f.name):
 			locked = append(locked, f.label)
 		default:

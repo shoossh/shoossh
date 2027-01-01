@@ -15,7 +15,7 @@ const SetupMax = 64 << 10
 
 // ParseSetup reads a setup file an administrator hands out, to fill in
 // Settings: JSON with tenant_id, client_id and api_scope, and optionally
-// confirm_logins, privileged_requests and locked_requests. That's the format of the
+// confirm_logins, privileged_requests, locked_requests and silent_sign_in. That's the format of the
 // settings file and of /etc/shoossh/client.json. Each value is checked;
 // any mistake fails the whole file, and so does a name it doesn't know, so
 // a misspelt one isn't silently dropped. Text saved as UTF-16 (Notepad's
@@ -35,7 +35,7 @@ func ParseSetup(data []byte) (Settings, error) {
 		var typeErr *json.UnmarshalTypeError
 		switch {
 		case strings.HasPrefix(err.Error(), "json: unknown field "):
-			return Settings{}, fmt.Errorf("it has %s, which shoossh doesn't know; the names are tenant_id, client_id, api_scope, confirm_logins, privileged_requests and locked_requests",
+			return Settings{}, fmt.Errorf("it has %s, which shoossh doesn't know; the names are tenant_id, client_id, api_scope, confirm_logins, privileged_requests, locked_requests and silent_sign_in",
 				strings.TrimPrefix(err.Error(), "json: unknown field "))
 		case errors.As(err, &typeErr):
 			return Settings{}, fmt.Errorf("%s should be text in quotes", typeErr.Field)

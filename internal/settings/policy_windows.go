@@ -12,8 +12,8 @@ import (
 // HKEY_LOCAL_MACHINE; InstallKey is where the installer writes defaults,
 // under HKEY_CURRENT_USER. Values: TenantId, ClientId, ApiScope,
 // ConfirmLogins (all, forwarded-or-unspecified, forwarded or none),
-// PrivilegedRequests (ask, ask-when-off or deny) and LockedRequests (deny
-// or allow), as strings.
+// PrivilegedRequests (ask, ask-when-off or deny), LockedRequests (deny or
+// allow) and SilentSignIn (on or off), as strings.
 const (
 	PolicyKey  = `SOFTWARE\Policies\shoossh`
 	InstallKey = `SOFTWARE\shoossh`
@@ -44,5 +44,6 @@ func readKey(root registry.Key, path string) (Settings, error) {
 		ConfirmLogins:      get("ConfirmLogins"),
 		PrivilegedRequests: get("PrivilegedRequests"),
 		LockedRequests:     get("LockedRequests"),
+		SilentSignIn:       get("SilentSignIn"),
 	}, nil
 }

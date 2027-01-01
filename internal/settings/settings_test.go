@@ -148,3 +148,18 @@ func TestLockedRequests(t *testing.T) {
 		t.Errorf("bad value: %q, %v", r.LockedRequests, warnings)
 	}
 }
+
+// Silent sign-in can be switched off, and locked so, by policy.
+func TestSilentSignIn(t *testing.T) {
+	dir := setup(t, `{"silent_sign_in":"Off"}`)
+	if err := SaveUser(dir, Settings{SilentSignIn: "on"}); err != nil {
+		t.Fatal(err)
+	}
+	if r, warnings := Load(dir); len(warnings) > 0 || r.SilentSignIn != SilentOff || !r.Locked(SilentSignIn) {
+		t.Errorf("policy: %q from %q, %v", r.SilentSignIn, r.From[SilentSignIn], warnings)
+	}
+	dir = setup(t, `{"silent_sign_in":"maybe"}`)
+	if r, warnings := Load(dir); len(warnings) != 1 || r.SilentSignIn != "" {
+		t.Errorf("bad value: %q, %v", r.SilentSignIn, warnings)
+	}
+}

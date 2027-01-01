@@ -109,6 +109,16 @@ func (v View) SigningIn(until time.Time) View {
 	return v
 }
 
+// SigningInSilently is v while shoossh signs in without the browser, which
+// takes a few seconds and nothing of the user.
+func (v View) SigningInSilently() View {
+	v.Kind = KindBusy
+	v.Headline, v.HeadlineDot = "Signing in", DotBusy
+	v.Detail, v.DetailDot = "Using your Windows sign-in", DotOff
+	v.setTooltip()
+	return v
+}
+
 func (v *View) setTooltip() {
 	tip := "shoossh: " + v.Headline + "\n" + v.Detail
 	if v.Privileged != "" {

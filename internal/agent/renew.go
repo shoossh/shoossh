@@ -39,6 +39,8 @@ type Issued struct {
 	// is one; PAMError says why there isn't, for the status.
 	PAMCert, PAMPrivCert *ssh.Certificate
 	PAMError             string
+	// Silent: the sign-in has no refresh token; see Status.Silent.
+	Silent bool
 }
 
 // State is the agent's renewal state, as shown to the user.
@@ -75,8 +77,11 @@ type Status struct {
 	PrivilegedUntil time.Time `json:"privileged_until,omitzero"`
 	// PAM: the agent holds PAM certificates, so it can answer PAM
 	// challenges, such as for sudo; PAMError says why not.
-	PAM       bool      `json:"pam,omitempty"`
-	PAMError  string    `json:"pam_error,omitempty"`
+	PAM      bool   `json:"pam,omitempty"`
+	PAMError string `json:"pam_error,omitempty"`
+	// Silent: each renewal is a new sign-in without a page, so it can need
+	// the user at any time.
+	Silent    bool      `json:"silent,omitempty"`
 	PID       int       `json:"pid"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -198,6 +203,7 @@ func (r *Renewer) Step(ctx context.Context) time.Time {
 			PrivilegedUntil: issued.PrivilegedUntil,
 			PAM:             issued.PAMCert != nil,
 			PAMError:        issued.PAMError,
+			Silent:          issued.Silent,
 		}
 	case errors.Is(err, ErrSignedOut):
 		// Also here, not only when signing out: a renewal that was under

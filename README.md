@@ -27,7 +27,7 @@ The only trust is between Entra and the server (the amber arrow). Nothing your c
 
 ## What you get
 
-- **Entra's sign-in rules apply:** MFA, compliant devices, sign-in frequency. Often there's no prompt at all, if the browser is already signed in.
+- **Entra's sign-in rules apply:** MFA, compliant devices, sign-in frequency. Often there's no prompt at all, if Windows or the browser is already signed in.
 - **Nothing long-lived to steal.** On Windows the key is made inside the computer's TPM chip and can't be copied off it.
 - **Central control.** Disable an account or remove an app role, and new logins stop within the hour on every server. Roles can be time-limited with Privileged Identity Management.
 - **Privileged access only when you mean it.** Logins to `root` and other powerful accounts can need a separate Entra role and your OK each time; see [Privileged access](#privileged-access).

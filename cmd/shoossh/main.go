@@ -110,6 +110,10 @@ shoossh key. The sign-in is handed to the running shoossh agent (or tray),
 which keeps it only in memory. Only the account's name is saved, to sign in
 with the same one next time.
 
+On Windows, the agent first tries to sign in through your Windows sign-in,
+without the browser or a refresh token, unless silent_sign_in is off or
+--prompt, --api-scope, or another tenant or client ID is given.
+
 With --api-scope, also runs step 2 and prints the API access token. That
 works without an agent, but the sign-in then lasts only for this command.`,
 		RunE: func(cmd *cli.Command, _ []string) error {
@@ -145,14 +149,27 @@ works without an agent, but the sign-in then lasts only for this command.`,
 				// Without an agent to keep it, the sign-in would be lost.
 				return errNoAgent
 			}
-			s, prover, rt, err := signIn(cmd.Context(), g, signInOptions{
+			o := signInOptions{
 				tenant: tenant, clientID: clientID, scheme: scheme, prompt: prompt,
 				store: store, apiScopes: apiScopes, browser: !noBrowser, out: stderr,
 				redirectPort: redirectPort,
-			})
+			}
+			if len(apiScopes) == 0 && prompt == entra.PromptAuto && silentAllowed(g.dir) && tenant == r.Tenant && clientID == r.ClientID {
+				reply, err := silentFromAgent(cmd.Context(), g, true)
+				if err == nil && reply.SignedIn {
+					fmt.Fprintln(stderr, "Signed in through Windows, without the browser.")
+					return nil
+				}
+				if err == nil {
+					fmt.Fprintf(stderr, "Signing in in the browser: %s\n", reply.Reason)
+					o.noRefresh = reply.browserScopes(r.APIScope)
+				}
+			}
+			s, prover, in, err := signIn(cmd.Context(), g, o)
 			if err != nil {
 				return err
 			}
+			rt := in.rt
 
 			var tok *entra.APIToken
 			var tokErr error
@@ -163,7 +180,8 @@ works without an agent, but the sign-in then lasts only for this command.`,
 					rt = newRT
 				}
 			}
-			switch err := handToAgent(g, s, rt); {
+			in.rt = rt
+			switch err := in.handToAgent(g, s); {
 			case errors.Is(err, errNoAgent):
 				fmt.Fprintln(stderr, "No shoossh agent is running, so this sign-in isn't kept.")
 			case err != nil:
@@ -201,8 +219,11 @@ type signInOptions struct {
 	store            keystore.Store
 	apiScopes        []string
 	browser          bool
-	redirectPort     int       // 0: any free port
-	out              io.Writer // progress and warnings
+	// noRefresh, if set, asks for no refresh token, but for an access token
+	// for each of these scopes: the API's, and perhaps the PAM one.
+	noRefresh    []string
+	redirectPort int       // 0: any free port
+	out          io.Writer // progress and warnings
 }
 
 // identityFromIDToken returns <tenant-id>:<object-id> and the UPN from the
@@ -254,17 +275,32 @@ func envPort() int {
 	return p
 }
 
+// browserTokens is what a browser sign-in brought: a refresh token, or with
+// signInOptions.noRefresh access tokens by scope.
+type browserTokens struct {
+	rt     entra.RefreshToken
+	access map[string]*entra.APIToken
+}
+
+// handToAgent gives the running agent the sign-in to keep.
+func (b browserTokens) handToAgent(g *globalFlags, s *session.Session) error {
+	if len(b.access) > 0 {
+		return handOver(g, signInRequest{Session: *s, Tokens: b.access})
+	}
+	return handToAgent(g, s, b.rt)
+}
+
 // signIn runs step 1 in the browser, saves only which account it was, and
-// returns the sign-in and its refresh token, which the caller must not write
-// to disk.
-func signIn(ctx context.Context, g *globalFlags, o signInOptions) (*session.Session, *dpop.Prover, entra.RefreshToken, error) {
+// returns the sign-in and its tokens, which the caller must not write to
+// disk.
+func signIn(ctx context.Context, g *globalFlags, o signInOptions) (*session.Session, *dpop.Prover, browserTokens, error) {
 	key, created, note, err := keystore.OpenOrCreate(g.dir, o.store)
 	if err != nil {
-		return nil, nil, entra.RefreshToken{}, err
+		return nil, nil, browserTokens{}, err
 	}
 	prover, err := dpop.NewProver(key.Signer)
 	if err != nil {
-		return nil, nil, entra.RefreshToken{}, err
+		return nil, nil, browserTokens{}, err
 	}
 	if note != "" {
 		fmt.Fprintf(o.out, "Key: %s\n", note)
@@ -285,31 +321,24 @@ func signIn(ctx context.Context, g *globalFlags, o signInOptions) (*session.Sess
 		RedirectPort: o.redirectPort,
 		Version:      currentBuild().short(),
 		Favicon:      faviconURI(),
+		NoRefresh:    o.noRefresh,
 	}
 	if o.browser {
 		cfg.OpenURL = openBrowser
 	}
 	res, err := entra.Login(ctx, cfg, prover)
 	if err != nil {
-		return nil, nil, entra.RefreshToken{}, err
+		return nil, nil, browserTokens{}, err
 	}
 
 	s := &session.Session{
-		TenantID:      o.tenant,
-		ClientID:      o.clientID,
-		Scheme:        string(o.scheme),
-		KeyThumbprint: prover.Thumbprint(),
-		APIScopes:     signInScopes(g, o),
-		SignedInAt:    time.Now().UTC(),
+		TenantID:   o.tenant,
+		ClientID:   o.clientID,
+		Scheme:     string(o.scheme),
+		APIScopes:  signInScopes(g, o),
+		SignedInAt: time.Now().UTC(),
 	}
-	if c := res.Claims; c != nil {
-		s.Subject = c.Subject
-		s.Name = c.Name
-		s.Username = c.PreferredUsername
-	}
-	if id, upn, err := identityFromIDToken(res.IDToken); err == nil {
-		s.Identity, s.UPN = id, upn
-	}
+	describeSignIn(s, res.Claims, res.IDToken, prover.Thumbprint())
 	previous := session.LastAccount(g.dir)
 	if err := session.SaveLastAccount(g.dir, s.Account); err != nil {
 		fmt.Fprintf(o.out, "Couldn't save which account this is, for next time: %v\n", err)
@@ -324,7 +353,7 @@ func signIn(ctx context.Context, g *globalFlags, o signInOptions) (*session.Sess
 		fmt.Fprintf(o.out, "Warning: Entra answered the sign-in with token_type %q, so it isn't honouring the %s scheme for this app.\n",
 			res.LoginTokenType, o.scheme)
 	}
-	return s, prover, res.RefreshToken, nil
+	return s, prover, browserTokens{rt: res.RefreshToken, access: res.Tokens}, nil
 }
 
 func newTokenCmd(g *globalFlags) *cli.Command {
@@ -419,7 +448,11 @@ func printSignIn(out io.Writer, g *globalFlags) {
 		fmt.Fprintf(out, "Client ID:      %s\n", s.ClientID)
 		fmt.Fprintf(out, "PoP scheme:     %s\n", s.Scheme)
 		fmt.Fprintf(out, "Key thumbprint: %s\n", s.KeyThumbprint)
-		fmt.Fprintln(out, "Sign-in:        kept only in the running agent's memory")
+		if s.Silent {
+			fmt.Fprintln(out, "Sign-in:        through Windows, for each pass; no refresh token is kept")
+		} else {
+			fmt.Fprintln(out, "Sign-in:        kept only in the running agent's memory")
+		}
 		fmt.Fprintf(out, "Signed in at:   %s\n", s.SignedInAt.Local().Format(time.RFC1123))
 	}
 	if key, err := keystore.Open(g.dir); err != nil {

@@ -29,6 +29,9 @@ type Session struct {
 	Identity   string    `json:"identity,omitempty"`
 	UPN        string    `json:"upn,omitempty"`
 	SignedInAt time.Time `json:"signed_in_at"`
+	// Silent: there's no refresh token. The agent signs in again, through
+	// Windows, for each pass.
+	Silent bool `json:"silent,omitempty"`
 }
 
 // Account says who signed in. It's all that's saved of a sign-in.

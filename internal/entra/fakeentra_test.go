@@ -32,6 +32,9 @@ type fakeEntra struct {
 	// Behaviour.
 	scheme       Scheme // binding the server honours; "" issues bearer tokens
 	requireNonce bool
+	// noRefresh: sign-ins must ask for an API's scope and no refresh token;
+	// refuseNext refuses those with prompt=none.
+	noRefresh, refuseNext bool
 
 	mu                 sync.Mutex
 	nonce              string
@@ -98,8 +101,12 @@ func (f *fakeEntra) authorize(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad authorize request: "+r.URL.RawQuery, http.StatusBadRequest)
 		return
 	}
-	if !strings.Contains(" "+q.Get("scope")+" ", " offline_access ") {
-		http.Error(w, "offline_access not requested", http.StatusBadRequest)
+	if strings.Contains(" "+q.Get("scope")+" ", " offline_access ") == f.noRefresh || f.noRefresh && strings.Count(q.Get("scope"), "api://") != 1 {
+		http.Error(w, "wrong scope: "+q.Get("scope"), http.StatusBadRequest)
+		return
+	}
+	if f.refuseNext && q.Get("prompt") == "none" {
+		http.Redirect(w, r, q.Get("redirect_uri")+"?"+url.Values{"error": {"interaction_required"}, "state": {q.Get("state")}}.Encode(), http.StatusFound)
 		return
 	}
 	code := randID()
@@ -196,13 +203,17 @@ func (f *fakeEntra) token(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.refreshTokens[rt] = jkt
 		f.mu.Unlock()
+		scope := "openid profile email"
+		if f.noRefresh {
+			scope = r.PostForm.Get("scope")
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"token_type":    f.tokenType(),
 			"access_token":  f.sign(f.accessClaims("00000003-0000-0000-c000-000000000000", jkt)),
 			"id_token":      f.sign(f.idClaims(c.nonce)),
 			"refresh_token": rt,
 			"expires_in":    3600,
-			"scope":         "openid profile email",
+			"scope":         scope,
 		})
 
 	case "refresh_token":

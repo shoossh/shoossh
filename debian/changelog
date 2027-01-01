@@ -1,3 +1,22 @@
+shoossh (0.4.0) unstable; urgency=medium
+
+  * On Windows, shoossh signs in through the Windows sign-in, when it starts
+    and for each renewal, without opening the browser. It no longer asks
+    for or keeps a refresh token there. This needs a computer joined to
+    Entra or with the work account added; others work as before, as does
+    Linux.
+  * When Microsoft wants something of the user, such as MFA, the tray shows
+    a notification and opens the browser, once the screen is unlocked. That
+    sign-in brings no refresh token either.
+  * shoossh never changes account by itself: if Windows is signed in as
+    someone else, the browser opens instead.
+  * With this on, signing out lasts through a restart, until the user
+    chooses to sign in.
+  * New setting, "Signing in" on the General tab: silent_sign_in (on or
+    off), the SilentSignIn policy value, or SHOOSSH_SILENT_SIGN_IN.
+
+ -- David Cureton <david.cureton@dcureton.com>  Fri, 01 Jan 2027 19:34:23 +1100
+
 shoossh (0.3.12) unstable; urgency=medium
 
   * Build with Go 1.26.12. The Windows installer and the plain Linux

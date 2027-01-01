@@ -37,6 +37,9 @@ type Settings struct {
 	// LockedRequests is what the agent does while the computer's screen is
 	// locked: deny or allow.
 	LockedRequests string `json:"locked_requests,omitempty"`
+	// SilentSignIn is whether the agent signs in through Windows, without
+	// the browser or a refresh token: on or off.
+	SilentSignIn string `json:"silent_sign_in,omitempty"`
 }
 
 // Source says where a value came from.
@@ -76,6 +79,12 @@ const (
 	LockedAllow    = "allow"
 	// LockedDefault applies when nothing sets locked_requests.
 	LockedDefault = LockedDeny
+	// SilentSignIn is the field's name, and its values.
+	SilentSignIn = "silent_sign_in"
+	SilentOn     = "on"
+	SilentOff    = "off"
+	// SilentDefault applies when nothing sets silent_sign_in.
+	SilentDefault = SilentOn
 )
 
 // Resolved is the settings in effect, and where each came from.
@@ -142,6 +151,9 @@ func Load(dir string) (Resolved, []error) {
 		if r.LockedRequests == "" && clean.LockedRequests != "" {
 			r.LockedRequests, r.From[LockedRequests] = clean.LockedRequests, l.from
 		}
+		if r.SilentSignIn == "" && clean.SilentSignIn != "" {
+			r.SilentSignIn, r.From[SilentSignIn] = clean.SilentSignIn, l.from
+		}
 	}
 	return r, warnings
 }
@@ -191,6 +203,13 @@ func (s Settings) Clean() (Settings, []error) {
 			errs = append(errs, err)
 		} else {
 			out.LockedRequests = v
+		}
+	}
+	if s.SilentSignIn != "" {
+		if v, err := CheckSilent(s.SilentSignIn); err != nil {
+			errs = append(errs, err)
+		} else {
+			out.SilentSignIn = v
 		}
 	}
 	return out, errs
@@ -252,6 +271,7 @@ func envSettings() Settings {
 		ConfirmLogins:      os.Getenv("SHOOSSH_CONFIRM_LOGINS"),
 		PrivilegedRequests: os.Getenv("SHOOSSH_PRIVILEGED_REQUESTS"),
 		LockedRequests:     os.Getenv("SHOOSSH_LOCKED_REQUESTS"),
+		SilentSignIn:       os.Getenv("SHOOSSH_SILENT_SIGN_IN"),
 	}
 }
 
@@ -304,6 +324,15 @@ func CheckLocked(v string) (string, error) {
 		return c, nil
 	}
 	return "", fmt.Errorf("requests while locked are deny or allow, not %q", v)
+}
+
+// CheckSilent checks a silent_sign_in value: on or off.
+func CheckSilent(v string) (string, error) {
+	switch c := strings.ToLower(Clean(v)); c {
+	case SilentOn, SilentOff:
+		return c, nil
+	}
+	return "", fmt.Errorf("silent sign-in is on or off, not %q", v)
 }
 
 // CheckConfirm checks a confirm_logins value: all, forwarded-or-unspecified,
