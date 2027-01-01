@@ -136,12 +136,13 @@ func pamAuth(ctx context.Context, configPath string) (msg string, err error) {
 	if err := dropTo("shoossh"); err != nil {
 		return "", err
 	}
+	who := "service=" + service + " user=" + name
 	cfg, err := verify.LoadConfig(configPath)
 	if err != nil {
+		logConfigError(io.Discard, configPath, who, err)
 		return "", err
 	}
 	logger := verifyLogger(io.Discard, cfg.LogPath)
-	who := "service=" + service + " user=" + name
 	req := verify.PAMRequest{Service: service, User: name, Host: host, Challenge: challenge}
 	res, err := newVerifier(cfg, logger, who).CheckPAM(ctx, req, sshagent.NewClient(conn))
 	if err != nil {

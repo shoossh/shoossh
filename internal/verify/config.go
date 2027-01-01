@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -160,6 +162,9 @@ type Rule struct {
 	File      string // a drop-in file, or "" for the configuration file
 }
 
+// DefaultLogPath is the log the packages create and configure.
+const DefaultLogPath = "/var/log/shoossh.log"
+
 // DefaultIdentitiesDir is where drop-in grants go.
 const DefaultIdentitiesDir = "/etc/shoossh/authorized_identities.d"
 
@@ -168,8 +173,12 @@ const DefaultIdentitiesHelper = "/usr/libexec/shoossh/read-identities"
 
 var tenantRE = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
-// LoadConfig reads a configuration file.
+// LoadConfig reads a configuration file, which only root may be able to
+// change: it says whose tokens to trust and where the grants are.
 func LoadConfig(path string) (*Config, error) {
+	if err := safeConfig(path, os.Geteuid()); err != nil {
+		return nil, err
+	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, err
@@ -182,6 +191,36 @@ func LoadConfig(path string) (*Config, error) {
 	c.Path = path
 	c.loadIdentitiesDir(0)
 	return c, nil
+}
+
+// safeConfig checks that only root can change or replace the configuration
+// at path: it and its folder must belong to root, not be writable by group
+// or others, and not be symlinks. A file other than the default may belong
+// to self instead, the user running this, to try one out.
+func safeConfig(path string, self int) error {
+	if path == DefaultConfigPath {
+		self = 0
+	}
+	for _, p := range []string{filepath.Dir(path), path} {
+		fi, err := os.Lstat(p)
+		if err != nil {
+			return err
+		}
+		switch {
+		case fi.Mode()&fs.ModeSymlink != 0:
+			return fmt.Errorf("%s is a symlink; not using %s", p, path)
+		case p == path && !fi.Mode().IsRegular():
+			return fmt.Errorf("%s is not a regular file", p)
+		}
+		err = safeOwner(fi, 0)
+		if err != nil && self != 0 {
+			err = safeOwner(fi, self)
+		}
+		if err != nil {
+			return fmt.Errorf("%s %v; not using %s, as only root may be able to change it", p, err, path)
+		}
+	}
+	return nil
 }
 
 // ParseConfig parses a configuration and applies defaults.

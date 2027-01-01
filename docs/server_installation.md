@@ -82,6 +82,8 @@ sudo debconf-set-selections answers.txt
 sudo DEBIAN_FRONTEND=noninteractive apt install ./shoossh_<version>_amd64.deb ./shoossh-verifier_<version>_all.deb
 ```
 
+Keep `/etc/shoossh` and `verifier.conf` owned by root and not writable by anyone else (modes 755 and 644), including when a configuration tool writes them. Otherwise shoossh refuses every login and `sudo` approval. `shoossh verify --check-config` says if anything is wrong.
+
 ## 3. Grant access
 
 Nobody can log in until the server has a grant for them. A grant names one person, by their Entra identity, and the account they may use. Each person finds their identity with `shoossh status` on their own computer:

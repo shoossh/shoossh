@@ -112,3 +112,17 @@ Description: sshd was not configured for shoossh
  .
    AuthorizedKeysCommand /usr/bin/shoossh verify --connection %C %u %k %t
    AuthorizedKeysCommandUser shoossh
+
+Template: shoossh-verifier/config_refused
+Type: note
+Description: shoossh refuses every login on this host
+ shoossh can't use its configuration: ${reason}
+ .
+ Until this is fixed, shoossh approves no logins and no sudo. Keep a
+ session open. This package leaves the file's and folder's owner and
+ permissions as they are: changing them is up to you. Only root may be able
+ to change either. Check that nobody has changed the file, then:
+ .
+   sudo chown root:root /etc/shoossh /etc/shoossh/verifier.conf
+   sudo chmod 755 /etc/shoossh
+   sudo chmod 644 /etc/shoossh/verifier.conf

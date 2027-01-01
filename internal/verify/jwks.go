@@ -3,8 +3,10 @@ package verify
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -17,6 +19,7 @@ const (
 	jwksMaxAge      = 24 * time.Hour
 	jwksMinRefetch  = 5 * time.Minute
 	jwksFetchTimout = 10 * time.Second
+	jwksMaxSkew     = 5 * time.Minute // a cache dated later than this is ignored
 )
 
 // KeySource finds Entra's token-signing keys by key ID. sshd starts the
@@ -27,6 +30,8 @@ type KeySource struct {
 	CacheDir string
 	Client   *http.Client
 	Now      func() time.Time
+	// Warn, if set, is told why the cache isn't used.
+	Warn func(format string, a ...any)
 }
 
 type cachedJWKS struct {
@@ -38,7 +43,23 @@ type cachedJWKS struct {
 // Key returns the signing key with the given key ID.
 func (s *KeySource) Key(ctx context.Context, kid string) (*jose.JSONWebKey, error) {
 	now := s.now()
-	cached, _ := s.readCache()
+	if err := s.safeCache(); err != nil {
+		// Whoever can write there could add a key of their own. Use the
+		// keys from the source, and leave the folder alone.
+		s.warn("%v; not using the signing keys saved there", err)
+		uncached := *s
+		uncached.CacheDir = ""
+		return uncached.Key(ctx, kid)
+	}
+	cached, err := s.readCache()
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		s.warn("%v", err)
+	}
+	if cached != nil && cached.FetchedAt.Sub(now) > jwksMaxSkew {
+		// It would never expire.
+		s.warn("%s is dated in the future; not using it", s.cachePath())
+		cached = nil
+	}
 	if cached != nil && now.Sub(cached.FetchedAt) < jwksMaxAge {
 		if k := find(&cached.Keys, kid); k != nil {
 			return k, nil
@@ -106,6 +127,41 @@ func (s *KeySource) cachePath() string {
 		return ""
 	}
 	return filepath.Join(s.CacheDir, "jwks.json")
+}
+
+// safeCache checks that only this user and root can change the cache: the
+// folder and file must belong to one of them, not be writable by group or
+// others, and not be symlinks. Either may be missing.
+func (s *KeySource) safeCache() error {
+	if s.CacheDir == "" {
+		return nil
+	}
+	for _, p := range []string{s.CacheDir, s.cachePath()} {
+		fi, err := os.Lstat(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if fi.Mode()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("%s is a symlink", p)
+		}
+		if p != s.CacheDir && !fi.Mode().IsRegular() {
+			return fmt.Errorf("%s is not a regular file", p)
+		}
+		if safeOwner(fi, 0) != nil {
+			if err := safeOwner(fi, os.Geteuid()); err != nil {
+				return fmt.Errorf("%s %v", p, err)
+			}
+		}
+	}
+	return nil
+}
+
+func (s *KeySource) warn(format string, a ...any) {
+	if s.Warn != nil {
+		s.Warn(format, a...)
+	}
 }
 
 func (s *KeySource) readCache() (*cachedJWKS, error) {

@@ -175,6 +175,35 @@ EOF
 	fi
 }
 
+# log_warning TEXT: to the terminal (and apt's log), and shoossh's log.
+log_warning() {
+	echo "shoossh-verifier: WARNING: $1" >&2
+	echo "$(date '+%Y/%m/%d %H:%M:%S') shoossh-verifier: WARNING: $1" >> "$LOG" || true
+}
+
+# warn_config: report a configuration shoossh will refuse to use, such as one
+# that others than root can write to. This only reports: putting it right is
+# the administrator's decision.
+warn_config() {
+	[ -e "$CONF" ] || [ -L "$CONF" ] || return 0
+	if ! problem=$("$SHOOSSH" verify --check-config --config "$CONF" 2>&1); then
+		problem=$(echo "$problem" | tr '\n' ' ')
+		log_warning "shoossh refuses every login and sudo approval: $problem"
+		db_subst shoossh-verifier/config_refused reason "$problem"
+		db_fset shoossh-verifier/config_refused seen false
+		db_input critical shoossh-verifier/config_refused || true
+		db_go || true
+		cat >&2 <<EOF
+Nothing was changed. Keep a session open until this is fixed. Check that
+nobody has changed $CONF, then, if its owner or permissions are the problem:
+  sudo chown root:root $CONF_DIR $CONF
+  sudo chmod 755 $CONF_DIR
+  sudo chmod 644 $CONF
+  shoossh verify --check-config
+EOF
+	fi
+}
+
 unconfigure_sshd() {
 	if [ -f "$DROPIN" ] && grep -q "^$MARKER" "$DROPIN"; then
 		rm -f "$DROPIN"
@@ -195,11 +224,16 @@ configure)
 		addgroup --system shoossh-users >/dev/null
 	fi
 
-	install -d -o root -g root -m 755 "$CONF_DIR"
-	install -d -o shoossh -g shoossh -m 750 "$CACHE"
+	# Create the folder if it's missing, but never change its owner or
+	# permissions: that's for the administrator. warn_config reports them.
+	[ -e "$CONF_DIR" ] || install -d -o root -g root -m 755 "$CONF_DIR"
 	if [ ! -e "$LOG" ]; then
 		install -o shoossh -g adm -m 640 /dev/null "$LOG"
 	fi
+	# Start with an empty cache, whatever was there: it holds only signing
+	# keys, which shoossh downloads again when it needs them.
+	rm -rf "$CACHE" || true
+	install -d -o shoossh -g shoossh -m 750 "$CACHE"
 
 	db_get shoossh-verifier/tenant; t=$RET
 	db_get shoossh-verifier/clients
@@ -207,25 +241,30 @@ configure)
 		echo "shoossh-verifier: installed, but not configured: sshd is unchanged." >&2
 		echo "To set up shoossh logins, run 'sudo dpkg-reconfigure shoossh-verifier'." >&2
 		unconfigure_sshd
+		warn_config
 		exit 0
 	fi
 
-	new=$(mktemp)
-	trap 'rm -f "$new"' EXIT
+	# In a folder of its own: shoossh refuses a configuration in a folder
+	# others can write to, such as /tmp.
+	newdir=$(mktemp -d)
+	trap 'rm -rf "$newdir"' EXIT
+	new=$newdir/verifier.conf
 	write_config "$new"
+	chmod 644 "$new"
 	if ! problem=$("$SHOOSSH" verify --check-config --config "$new" 2>&1); then
 		echo "shoossh-verifier: the new configuration isn't valid, so $CONF was left as it was:" >&2
 		echo "  $problem" >&2
 		echo "Run 'dpkg-reconfigure shoossh-verifier' to fix it." >&2
 		unconfigure_sshd
+		warn_config
 		exit 0
 	fi
-	chmod 644 "$new"
 	# ucf keeps an administrator's changes: if the file was edited by hand,
 	# it asks before replacing it.
 	ucf --debconf-ok "$new" "$CONF"
 	ucfr shoossh-verifier "$CONF"
-	chown root:root "$CONF"
+	warn_config
 
 	db_get shoossh-verifier/configure_sshd
 	if [ "$RET" = true ]; then

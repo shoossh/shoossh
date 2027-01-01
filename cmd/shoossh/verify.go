@@ -47,6 +47,9 @@ private home directories through the small shoossh-read-identities helper,
 which sudo lets the shoossh user run. Otherwise it prints nothing. Decisions are logged to stderr and to
 the log file named in the configuration.
 
+The configuration file and its folder must belong to root and not be writable
+by anyone else; otherwise every login is refused.
+
 With --check-config, it only reads the configuration and reports any error.`,
 		Args: func(cmd *cli.Command, args []string) error {
 			if checkConfig {
@@ -57,6 +60,9 @@ With --check-config, it only reads the configuration and reports any error.`,
 		RunE: func(cmd *cli.Command, args []string) error {
 			cfg, err := verify.LoadConfig(configPath)
 			if err != nil {
+				if !checkConfig && strings.HasSuffix(args[2], "-cert-v01@openssh.com") {
+					logConfigError(cmd.ErrOrStderr(), configPath, "user="+args[0], err)
+				}
 				return err
 			}
 			if checkConfig {
@@ -126,6 +132,7 @@ func newVerifier(cfg *verify.Config, logger *log.Logger, who string) *verify.Ver
 		logger.Printf("%s %s", who, w)
 	}
 	v := verify.New(cfg)
+	v.Keys.Warn = func(format string, a ...any) { logger.Printf("%s %s", who, fmt.Sprintf(format, a...)) }
 	v.Lookup = func(ctx context.Context, user string) ([]verify.UserRule, *verify.Account) {
 		rules, notes := userRules(ctx, cfg, user)
 		if cfg.GECOSIdentities {
@@ -219,6 +226,15 @@ func printConfigSummary(out io.Writer, path string, c *verify.Config) {
 		fmt.Fprintf(out, "  per-user:   ~/.shoossh/authorized_identities, read through sudo %s\n", c.IdentitiesHelper)
 	} else {
 		fmt.Fprintln(out, "  per-user:   off")
+	}
+}
+
+// logConfigError logs that a request was refused because the configuration
+// can't be used. sshd and PAM drop the error itself, and the log it names
+// can't be known, so this goes to the packages' log.
+func logConfigError(stderr io.Writer, configPath, who string, err error) {
+	if configPath == verify.DefaultConfigPath {
+		verifyLogger(stderr, verify.DefaultLogPath).Printf("DENY %s: configuration: %v", who, err)
 	}
 }
 

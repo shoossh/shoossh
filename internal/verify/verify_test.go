@@ -11,6 +11,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -71,7 +72,7 @@ audience ` + apiID + `    # v2 tokens
 allow    root   ` + strings.ToUpper(tenant+":"+userOID) + ` ` + userUPN + `   # case doesn't matter
 allow    claude ` + tenant + ":" + userOID + ` ` + userUPN + `
 jwks_uri ` + f.jwks.URL + `
-cache    ` + t.TempDir() + `
+cache    ` + privateDir(t) + `
 ` + extraConfig))
 	if err != nil {
 		t.Fatal(err)
@@ -837,4 +838,15 @@ func TestTokenDeniedCarriesClaims(t *testing.T) {
 	if err != nil || len(res.Scopes) == 0 {
 		t.Errorf("allowed: %+v, %v", res, err)
 	}
+}
+
+// privateDir is a temporary folder only this user can write to, whatever
+// the umask: a cache that others can write to is ignored.
+func privateDir(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }

@@ -1,3 +1,24 @@
+shoossh (0.4.1) unstable; urgency=medium
+
+  * The verifier refuses to use /etc/shoossh/verifier.conf if anyone but
+    root could change it: the file and its folder must belong to root, not
+    be writable by group or others, and not be symlinks. Before, this was
+    checked only for the files that hold grants. Until it's fixed, shoossh
+    approves no logins and no sudo on that host.
+  * The package warns when it's installed or upgraded if the configuration
+    will be refused, and says how to fix it. It no longer corrects the
+    owner or permissions of /etc/shoossh and verifier.conf: it only reports
+    them, on screen and in /var/log/shoossh.log.
+  * The verifier ignores saved signing keys that anyone but shoossh or root
+    could have changed, or that are dated in the future, and downloads them
+    again. The log says so.
+  * /var/cache/shoossh is deleted and created again each time the package is
+    installed, upgraded or reconfigured.
+  * The log says so when a login or sudo is refused because the
+    configuration can't be used.
+
+ -- David Cureton <david.cureton@dcureton.com>  Fri, 01 Jan 2027 21:57:40 +1100
+
 shoossh (0.4.0) unstable; urgency=medium
 
   * On Windows, shoossh signs in through the Windows sign-in, when it starts
