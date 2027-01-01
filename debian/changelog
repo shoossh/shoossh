@@ -1,3 +1,11 @@
+shoossh (0.3.10) unstable; urgency=medium
+
+  * Settings has two tabs: Directory, for the tenant ID, client ID and API
+    scope, with Import and Export; and General, for the options. It opens on
+    General once shoossh can sign in. Saving saves both.
+
+ -- David Cureton <david.cureton@dcureton.com>  Fri, 01 Jan 2027 15:58:26 +1100
+
 shoossh (0.3.9) unstable; urgency=medium
 
   * The agent's log says when keys, or the PAM certificates sudo uses, are
