@@ -20,8 +20,8 @@ type APIToken struct {
 	Scope       string    `json:"scope,omitempty"`
 	ExpiresAt   time.Time `json:"expires_at"`
 	// RefreshToken is the replacement refresh token, if Entra rotated it.
-	RefreshToken string  `json:"-"`
-	Binding      Binding `json:"binding"`
+	RefreshToken RefreshToken `json:"-"`
+	Binding      Binding      `json:"binding"`
 }
 
 // TokenError is an OAuth error response from the token endpoint.
@@ -55,27 +55,34 @@ func (e *TokenError) Error() string {
 // client exchanges its sign-in for an API token. (RFC 8693 token exchange and
 // on-behalf-of need a confidential client.)
 //
+// The refresh token goes only to the address it came from, and redirects
+// aren't followed. Its replacement is tied to the same address.
+//
 // The returned token's type and cnf claim are checked against the key. If
 // Entra issued an unbound token, the token is still returned, together with an
 // *ErrNotBound error, so callers can report it.
-func RequestAPIToken(ctx context.Context, cfg Config, prover *dpop.Prover, tokenEndpoint, refreshToken string, scopes []string) (*APIToken, error) {
+func RequestAPIToken(ctx context.Context, cfg Config, prover *dpop.Prover, rt RefreshToken, scopes []string) (*APIToken, error) {
 	if len(scopes) == 0 {
 		return nil, errors.New("no API scope given")
 	}
+	if rt.IsZero() {
+		return nil, errors.New("no refresh token")
+	}
 	scheme := cfg.scheme()
+	base := onlyTo{endpoint: rt.endpoint, base: cfg.baseTransport()}
 
 	form := url.Values{
 		"grant_type":    {"refresh_token"},
 		"client_id":     {cfg.ClientID},
-		"refresh_token": {refreshToken},
+		"refresh_token": {rt.token},
 		"scope":         {strings.Join(append(slices.Clone(scopes), "offline_access"), " ")},
 	}
 
 	var client *http.Client
 	switch scheme {
 	case SchemeDPoP:
-		t := &dpop.Transport{Base: cfg.baseTransport(), Prover: prover}
-		if err := t.SetTokenEndpoint(tokenEndpoint); err != nil {
+		t := &dpop.Transport{Base: base, Prover: prover}
+		if err := t.SetTokenEndpoint(rt.endpoint); err != nil {
 			return nil, err
 		}
 		client = t.Client()
@@ -83,7 +90,7 @@ func RequestAPIToken(ctx context.Context, cfg Config, prover *dpop.Prover, token
 		form.Set("token_type", "pop")
 		form.Set("req_cnf", reqCnf(prover.Thumbprint()))
 		client = &http.Client{
-			Transport: cfg.baseTransport(),
+			Transport: base,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
 				return dpop.ErrEndpointRedirect
 			},
@@ -92,7 +99,7 @@ func RequestAPIToken(ctx context.Context, cfg Config, prover *dpop.Prover, token
 		return nil, fmt.Errorf("unknown scheme %q", scheme)
 	}
 
-	tr, err := postToken(ctx, client, tokenEndpoint, form)
+	tr, err := postToken(ctx, client, rt.endpoint, form)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +111,7 @@ func RequestAPIToken(ctx context.Context, cfg Config, prover *dpop.Prover, token
 		TokenType:    tr.TokenType,
 		Scope:        tr.Scope,
 		ExpiresAt:    expiry(tr.ExpiresIn),
-		RefreshToken: tr.RefreshToken,
+		RefreshToken: RefreshToken{token: tr.RefreshToken, endpoint: rt.endpoint},
 	}
 	tok.Binding, err = checkBinding(scheme, tr.AccessToken, tr.TokenType, prover.Thumbprint())
 	return tok, err

@@ -75,7 +75,7 @@ type Agent struct {
 type ExtensionFunc func(contents []byte) ([]byte, error)
 
 // HandleExtension registers fn for extension requests of type name, such as
-// refresh-token@shoossh.org. These control the agent, so they're answered
+// sign-in@shoossh.org. These control the agent, so they're answered
 // only on its control socket (see Control), never on the socket ssh uses,
 // which ssh -A and PuTTY forward to servers.
 func (a *Agent) HandleExtension(name string, fn ExtensionFunc) {

@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"slices"
 	"sync"
 	"time"
 
@@ -18,20 +17,23 @@ import (
 	"github.com/shoossh/shoossh/internal/session"
 )
 
-// The refresh token is never written to disk. The running agent holds it in
-// memory, and other shoossh commands reach it through these agent protocol
-// extensions, over the agent's user-only pipe or socket. None of them ever
-// returns the refresh token.
+// The sign-in is never written to disk. The running agent holds it in
+// memory, refresh token and all, and other shoossh commands reach it through
+// these agent protocol extensions, over the agent's user-only pipe or socket.
+// None of them ever returns the refresh token.
 const (
-	// extRefreshToken hands a new sign-in's refresh token to the agent.
-	extRefreshToken = "refresh-token@shoossh.org"
+	// extSignIn hands a new sign-in to the agent: its details and refresh
+	// token together, the token sealed with the address it came from.
+	extSignIn = "sign-in@shoossh.org"
+	// extSession asks the agent who is signed in.
+	extSession = "session@shoossh.org"
 	// extAccessToken asks the agent for an API access token.
 	extAccessToken = "access-token@shoossh.org"
 	// extSignOut makes the agent forget the refresh token and certificate.
 	extSignOut = "sign-out@shoossh.org"
 )
 
-// tokenHolder is the agent's in-memory refresh token.
+// tokenHolder is the agent's in-memory sign-in.
 type tokenHolder struct {
 	g         *globalFlags
 	onChange  func() // called when a new refresh token arrives
@@ -39,13 +41,14 @@ type tokenHolder struct {
 
 	mu sync.Mutex // held across each refresh, so rotations don't race
 	rt *secret.Box
+	s  *session.Session // the sign-in rt is from; nil after signing out
 	// why there is no refresh token, while rt is nil
 	why string
 	// signedOut: the user signed out, rather than never signing in
 	signedOut bool
 }
 
-// signOut forgets the refresh token. Access tokens already issued can't be
+// signOut forgets the sign-in. Access tokens already issued can't be
 // recalled, but the agent stops offering its certificate.
 func (h *tokenHolder) signOut() {
 	h.mu.Lock()
@@ -53,15 +56,19 @@ func (h *tokenHolder) signOut() {
 		h.rt.Destroy()
 		h.rt = nil
 	}
-	h.why, h.signedOut = "signed out", true
+	h.s, h.why, h.signedOut = nil, "signed out", true
 	h.mu.Unlock()
 	if h.onSignOut != nil {
 		h.onSignOut()
 	}
 }
 
-func (h *tokenHolder) set(rt []byte) error {
-	box, err := secret.New(rt)
+// set keeps a new sign-in in place of any other.
+func (h *tokenHolder) set(s session.Session, rt entra.RefreshToken) error {
+	if err := rt.CheckSecure(); err != nil {
+		return err
+	}
+	box, err := sealedBox(rt)
 	if err != nil {
 		return err
 	}
@@ -69,7 +76,7 @@ func (h *tokenHolder) set(rt []byte) error {
 	if h.rt != nil {
 		h.rt.Destroy()
 	}
-	h.rt = box
+	h.rt, h.s = box, &s
 	h.signedOut = false
 	h.mu.Unlock()
 	if h.onChange != nil {
@@ -78,13 +85,34 @@ func (h *tokenHolder) set(rt []byte) error {
 	return nil
 }
 
+// sealedBox protects rt in memory, its address with it.
+func sealedBox(rt entra.RefreshToken) (*secret.Box, error) {
+	b, err := rt.Seal()
+	if err != nil {
+		return nil, err
+	}
+	defer clear(b)
+	return secret.New(b)
+}
+
+// session returns the sign-in's details, or nil if there's none.
+func (h *tokenHolder) session() *session.Session {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.s == nil {
+		return nil
+	}
+	s := *h.s
+	return &s
+}
+
 func (h *tokenHolder) has() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.rt != nil
 }
 
-// accessToken gets an access token for scopes (default: the saved ones),
+// accessToken gets an access token for scopes (default: the sign-in's),
 // keeping the rotated refresh token. It returns agent.ErrSignInRequired when
 // there is no refresh token, or Entra refused it.
 func (h *tokenHolder) accessToken(ctx context.Context, scopes []string, allowUnbound bool) (*entra.APIToken, *session.Session, crypto.Signer, error) {
@@ -102,10 +130,6 @@ func (h *tokenHolder) pamToken(ctx context.Context, scope string) (*entra.APITok
 }
 
 func (h *tokenHolder) token(ctx context.Context, scopes []string, allowUnbound, main bool) (*entra.APIToken, *session.Session, crypto.Signer, error) {
-	s, key, prover, err := loadSignedIn(h.g)
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("%w: %v", agent.ErrSignInRequired, err)
-	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.rt == nil && h.signedOut {
@@ -118,14 +142,22 @@ func (h *tokenHolder) token(ctx context.Context, scopes []string, allowUnbound, 
 		}
 		return nil, nil, nil, fmt.Errorf("%w: %s", agent.ErrSignInRequired, why)
 	}
-	rt, err := h.rt.Open()
+	key, prover, err := signInKey(h.g, h.s)
+	if err != nil {
+		return nil, nil, nil, fmt.Errorf("%w: %v", agent.ErrSignInRequired, err)
+	}
+	b, err := h.rt.Open()
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	tok, newRT, err := refreshWith(ctx, io.Discard, h.g, s, prover, string(rt), scopes, allowUnbound, main)
-	clear(rt)
-	if newRT != "" {
-		if box, boxErr := secret.New([]byte(newRT)); boxErr == nil {
+	rt, err := entra.Unseal(b)
+	clear(b)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	tok, newRT, err := refreshWith(ctx, io.Discard, h.s, prover, rt, scopes, allowUnbound, main)
+	if !newRT.IsZero() {
+		if box, boxErr := sealedBox(newRT); boxErr == nil {
 			h.rt.Destroy()
 			h.rt = box
 		}
@@ -141,34 +173,48 @@ func (h *tokenHolder) token(ctx context.Context, scopes []string, allowUnbound, 
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	return tok, s, key, nil
+	s := *h.s
+	return tok, &s, key, nil
+}
+
+// signInKey opens the key, and checks it's the one s was made with.
+func signInKey(g *globalFlags, s *session.Session) (crypto.Signer, *dpop.Prover, error) {
+	key, err := openKey(g)
+	if err != nil {
+		return nil, nil, fmt.Errorf("load key: %w", err)
+	}
+	prover, err := dpop.NewProver(key)
+	if err != nil {
+		return nil, nil, err
+	}
+	if prover.Thumbprint() != s.KeyThumbprint {
+		return nil, nil, errors.New("the key has changed since sign-in; run 'shoossh login' again")
+	}
+	return key, prover, nil
 }
 
 // refreshWith redeems refresh token rt for an API access token, and returns
-// the rotated refresh token if Entra sent one. Scopes default to those saved
-// at sign-in; with save, the scopes used are saved for next time.
-func refreshWith(ctx context.Context, stderr io.Writer, g *globalFlags, s *session.Session, prover *dpop.Prover,
-	rt string, scopes []string, allowUnbound, save bool) (*entra.APIToken, string, error) {
+// the rotated refresh token if Entra sent one. Scopes default to s's;
+// with save, s keeps the scopes used for next time.
+func refreshWith(ctx context.Context, stderr io.Writer, s *session.Session, prover *dpop.Prover,
+	rt entra.RefreshToken, scopes []string, allowUnbound, save bool) (*entra.APIToken, entra.RefreshToken, error) {
 	if len(scopes) == 0 {
 		scopes = s.APIScopes
 	}
 	if len(scopes) == 0 {
-		return nil, "", errors.New("--api-scope is required, for example api://<api-app-id>/ssh.login")
+		return nil, entra.RefreshToken{}, errors.New("--api-scope is required, for example api://<api-app-id>/ssh.login")
 	}
 	scheme, err := entra.ParseScheme(s.Scheme)
 	if err != nil {
-		return nil, "", err
+		return nil, entra.RefreshToken{}, err
 	}
-	cfg := entra.Config{TenantID: s.TenantID, ClientID: s.ClientID, Scheme: scheme, Issuer: s.Issuer}
-	tok, err := entra.RequestAPIToken(ctx, cfg, prover, s.TokenEndpoint, rt, scopes)
-	var newRT string
+	cfg := entra.Config{TenantID: s.TenantID, ClientID: s.ClientID, Scheme: scheme}
+	tok, err := entra.RequestAPIToken(ctx, cfg, prover, rt, scopes)
+	var newRT entra.RefreshToken
 	if tok != nil {
 		newRT = tok.RefreshToken
-		if save && !slices.Equal(s.APIScopes, scopes) {
+		if save {
 			s.APIScopes = scopes
-			if saveErr := s.Save(g.sessionPath()); saveErr != nil {
-				return nil, newRT, fmt.Errorf("save session: %w", saveErr)
-			}
 		}
 	}
 	var notBound *entra.ErrNotBound
@@ -202,16 +248,38 @@ type accessTokenReply struct {
 	SignInRequired bool          `json:"sign_in_required,omitempty"`
 }
 
-// serveExtensions lets other shoossh commands hand the agent a refresh token
-// and ask it for access tokens.
+// signInRequest is extSignIn's message. The refresh token is sealed with its
+// address (see entra.RefreshToken), in bytes so that each copy can be wiped.
+type signInRequest struct {
+	Session      session.Session `json:"session"`
+	RefreshToken []byte          `json:"refresh_token"`
+}
+
+// sessionReply is extSession's answer. It has no field for the refresh token.
+type sessionReply struct {
+	Session *session.Session `json:"session,omitempty"` // nil: not signed in
+}
+
+// serveExtensions lets other shoossh commands hand the agent a sign-in, ask
+// who is signed in, and ask for access tokens.
 func (h *tokenHolder) serveExtensions(ctx context.Context, a *agent.Agent) {
-	a.HandleExtension(extRefreshToken, func(contents []byte) ([]byte, error) {
-		if len(contents) == 0 {
-			return nil, errors.New("empty refresh token")
-		}
+	a.HandleExtension(extSignIn, func(contents []byte) ([]byte, error) {
 		defer clear(contents)
-		return nil, h.set(contents)
+		var req signInRequest
+		if err := json.Unmarshal(contents, &req); err != nil {
+			return nil, err
+		}
+		defer clear(req.RefreshToken)
+		rt, err := entra.Unseal(req.RefreshToken)
+		if err != nil {
+			return nil, err
+		}
+		return nil, h.set(req.Session, rt)
 	})
+	a.HandleExtension(extSession, func([]byte) ([]byte, error) {
+		return json.Marshal(sessionReply{Session: h.session()})
+	})
+	a.AllowWhenLocked(extSession) // who, not what
 	a.HandleExtension(extSignOut, func([]byte) ([]byte, error) {
 		h.signOut()
 		return nil, nil
@@ -255,18 +323,49 @@ func agentAddressFor(g *globalFlags) string {
 	return agent.DefaultAddress(g.dir)
 }
 
-var errNoAgent = errors.New("no shoossh agent is running; start the tray or 'shoossh agent'. The refresh token is kept only in the agent's memory")
+var errNoAgent = errors.New("no shoossh agent is running; start the tray or 'shoossh agent'. The sign-in is kept only in the agent's memory")
 
-// handToAgent gives the running agent a new refresh token.
-func handToAgent(g *globalFlags, rt string) error {
+// handToAgent gives the running agent a new sign-in to keep.
+func handToAgent(g *globalFlags, s *session.Session, rt entra.RefreshToken) error {
 	address := controlAddressFor(g)
 	if agent.Ping(address) != nil {
 		return errNoAgent
 	}
-	b := []byte(rt)
+	token, err := rt.Seal()
+	if err != nil {
+		return err
+	}
+	defer clear(token)
+	b, err := json.Marshal(signInRequest{Session: *s, RefreshToken: token})
+	if err != nil {
+		return err
+	}
 	defer clear(b)
-	_, err := agent.CallExtension(address, extRefreshToken, b)
-	return err
+	if _, err := agent.CallExtension(address, extSignIn, b); err != nil {
+		return fmt.Errorf("%w%s", err, olderAgent)
+	}
+	return nil
+}
+
+// olderAgent is added when a running agent refuses a request every agent
+// of this version answers.
+const olderAgent = " (if you've just upgraded shoossh, quit the tray or agent and start it again)"
+
+// sessionFromAgent asks the running agent who is signed in; nil if nobody.
+func sessionFromAgent(g *globalFlags) (*session.Session, error) {
+	address := controlAddressFor(g)
+	if agent.Ping(address) != nil {
+		return nil, errNoAgent
+	}
+	raw, err := agent.CallExtension(address, extSession, nil)
+	if err != nil {
+		return nil, fmt.Errorf("ask the agent who is signed in: %w%s", err, olderAgent)
+	}
+	var reply sessionReply
+	if err := json.Unmarshal(raw, &reply); err != nil {
+		return nil, err
+	}
+	return reply.Session, nil
 }
 
 // tokenFromAgent asks the running agent for an API access token.

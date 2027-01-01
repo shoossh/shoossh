@@ -45,7 +45,14 @@ With --privileged, the certificate also lists the privileged principal, so
 hosts that ask for privileged access accept it for privileged accounts such
 as root. It needs the privileged role, access.privileged, in the token.`,
 		RunE: func(cmd *cli.Command, _ []string) error {
-			s, key, _, err := loadSignedIn(g)
+			s, err := sessionFromAgent(g)
+			if err != nil {
+				return err
+			}
+			if s == nil {
+				return errors.New("not signed in; run 'shoossh login' first")
+			}
+			key, _, err := signInKey(g, s)
 			if err != nil {
 				return err
 			}

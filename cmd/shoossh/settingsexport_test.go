@@ -6,11 +6,11 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/shoossh/shoossh/internal/session"
 	"github.com/shoossh/shoossh/internal/settings"
 )
 
@@ -63,8 +63,8 @@ func TestExport(t *testing.T) {
 	}
 
 	// A last sign-in isn't a setting.
-	last := &session.Session{TenantID: pageTenant, ClientID: pageClient, APIScopes: []string{scope}}
-	if err := last.Save(filepath.Join(dir, "session.json")); err != nil {
+	last := `{"tenant_id":"` + pageTenant + `","client_id":"` + pageClient + `","api_scopes":["` + scope + `"]}`
+	if err := os.WriteFile(filepath.Join(dir, "session.json"), []byte(last), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if f, page := export(t, u, url.Values{}); page == "" {

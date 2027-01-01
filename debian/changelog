@@ -1,3 +1,21 @@
+shoossh (0.3.11) unstable; urgency=medium
+
+  * The whole sign-in is kept only in the agent's memory, not just the
+    refresh token. session.json, which held the rest, is gone: the agent
+    read the address it sends the refresh token to from there, so another
+    program running as the user could have changed it. The agent deletes an
+    earlier version's file when it starts.
+  * The refresh token is sealed with the address it came from and is sent
+    nowhere else. That address must be https, and redirects are refused.
+  * Only the account last used is saved, in last-account.json, so that the
+    next sign-in picks it, and says so if it's a different one.
+  * shoossh status asks the agent who is signed in. Without an agent it
+    shows only the last account.
+  * shoossh login takes the API scope from --api-scope or the settings, not
+    from the last sign-in.
+
+ -- David Cureton <david.cureton@dcureton.com>  Fri, 01 Jan 2027 16:20:26 +1100
+
 shoossh (0.3.10) unstable; urgency=medium
 
   * Settings has two tabs: Directory, for the tenant ID, client ID and API

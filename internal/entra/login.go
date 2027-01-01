@@ -37,9 +37,7 @@ type LoginResult struct {
 	IDToken string
 	Claims  *IDClaims
 	// RefreshToken is used in step 2 to get access tokens for APIs.
-	RefreshToken string
-	// TokenEndpoint is the discovered token endpoint, for step 2.
-	TokenEndpoint string
+	RefreshToken RefreshToken
 	// PoPHonoured reports whether Entra answered the sign-in with the token
 	// type the scheme asks for, a sign that it honours the PoP request. It
 	// says nothing about the refresh token, which Entra doesn't bind.
@@ -246,8 +244,7 @@ func Login(ctx context.Context, cfg Config, prover *dpop.Prover) (*LoginResult, 
 	result := &LoginResult{
 		IDToken:        tokens.IDToken,
 		Claims:         tokens.Claims,
-		RefreshToken:   tokens.RefreshToken,
-		TokenEndpoint:  tokenEndpoint,
+		RefreshToken:   RefreshToken{token: tokens.RefreshToken, endpoint: tokenEndpoint},
 		LoginTokenType: tokens.TokenType,
 	}
 	result.PoPHonoured = tokens.TokenType != "" && equalFold(tokens.TokenType, scheme.expectedTokenType())

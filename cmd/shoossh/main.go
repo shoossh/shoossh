@@ -11,7 +11,6 @@ import (
 	"fmt"
 	"github.com/shoossh/shoossh/internal/settings"
 	"io"
-	"io/fs"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -71,7 +70,7 @@ func newRootCmd() *cli.Command {
 		Short:   "Sign in to Microsoft Entra ID and get proof-of-possession tokens for an API",
 		Version: currentBuild().String(),
 	}
-	root.PersistentFlags().StringVar(&g.dir, "dir", defaultDir(), "directory for the key and session files")
+	root.PersistentFlags().StringVar(&g.dir, "dir", defaultDir(), "directory for the key and settings")
 	root.AddCommand(newLoginCmd(g), newTokenCmd(g), newSSHCertCmd(g), newAgentCmd(g), newStatusCmd(g), newPrivilegedCmd(g), newHostsCmd(g), newLogoutCmd(g), newTrayCmd(g), newVerifyCmd(), newPAMAuthCmd(), newOpenURLCmd(g), newSSHLinksCmd())
 	return root
 }
@@ -85,8 +84,6 @@ func defaultDir() string {
 	}
 	return ".shoossh"
 }
-
-func (g *globalFlags) sessionPath() string { return filepath.Join(g.dir, "session.json") }
 
 // openKey opens the existing key: in the TPM, or a software key file.
 func openKey(g *globalFlags) (crypto.Signer, error) {
@@ -109,8 +106,9 @@ func newLoginCmd(g *globalFlags) *cli.Command {
 		Short: "Sign in through the browser (step 1), optionally getting an API token too",
 		Long: `Sign in to Entra ID as a public client: authorization code flow with PKCE and
 a loopback redirect, with every token request proving possession of the
-shoossh key. The refresh token is handed to the running shoossh agent (or
-tray), which keeps it only in memory; it is never written to disk.
+shoossh key. The sign-in is handed to the running shoossh agent (or tray),
+which keeps it only in memory. Only the account's name is saved, to sign in
+with the same one next time.
 
 With --api-scope, also runs step 2 and prints the API access token. That
 works without an agent, but the sign-in then lasts only for this command.`,
@@ -159,13 +157,13 @@ works without an agent, but the sign-in then lasts only for this command.`,
 			var tok *entra.APIToken
 			var tokErr error
 			if len(apiScopes) > 0 {
-				var newRT string
-				tok, newRT, tokErr = refreshWith(cmd.Context(), stderr, g, s, prover, rt, apiScopes, allowUnbound, true)
-				if newRT != "" {
+				var newRT entra.RefreshToken
+				tok, newRT, tokErr = refreshWith(cmd.Context(), stderr, s, prover, rt, apiScopes, allowUnbound, true)
+				if !newRT.IsZero() {
 					rt = newRT
 				}
 			}
-			switch err := handToAgent(g, rt); {
+			switch err := handToAgent(g, s, rt); {
 			case errors.Is(err, errNoAgent):
 				fmt.Fprintln(stderr, "No shoossh agent is running, so this sign-in isn't kept.")
 			case err != nil:
@@ -208,8 +206,7 @@ type signInOptions struct {
 }
 
 // identityFromIDToken returns <tenant-id>:<object-id> and the UPN from the
-// ID token saved at sign-in. They're only shown to the user, so the token
-// isn't verified here; hosts check the access token.
+// ID token. They're only shown to the user; hosts check the access token.
 func identityFromIDToken(idToken string) (id, upn string, err error) {
 	parts := strings.Split(idToken, ".")
 	if len(parts) != 3 {
@@ -239,18 +236,12 @@ func identityFromIDToken(idToken string) (id, upn string, err error) {
 	return i.String(), upn, nil
 }
 
-// keepScopes returns the API scopes to save with a new sign-in: those asked
-// for, or else the ones saved by the last sign-in to the same tenant and app,
-// so a plain 'shoossh login' doesn't leave the agent without a scope.
-func keepScopes(g *globalFlags, o signInOptions) []string {
+// signInScopes returns the API scopes for a new sign-in: those asked for, or
+// else the one in the settings.
+func signInScopes(g *globalFlags, o signInOptions) []string {
 	if len(o.apiScopes) > 0 {
 		return o.apiScopes
 	}
-	old, err := session.Load(g.sessionPath())
-	if err == nil && strings.EqualFold(old.TenantID, o.tenant) && strings.EqualFold(old.ClientID, o.clientID) && len(old.APIScopes) > 0 {
-		return old.APIScopes
-	}
-	// A new app, or the first sign-in: the API scope from the settings.
 	if r, _ := settings.Load(g.dir); r.APIScope != "" {
 		return []string{r.APIScope}
 	}
@@ -263,16 +254,17 @@ func envPort() int {
 	return p
 }
 
-// signIn runs step 1 in the browser, saves the session's non-secret details,
-// and returns the refresh token, which the caller must not write to disk.
-func signIn(ctx context.Context, g *globalFlags, o signInOptions) (*session.Session, *dpop.Prover, string, error) {
+// signIn runs step 1 in the browser, saves only which account it was, and
+// returns the sign-in and its refresh token, which the caller must not write
+// to disk.
+func signIn(ctx context.Context, g *globalFlags, o signInOptions) (*session.Session, *dpop.Prover, entra.RefreshToken, error) {
 	key, created, note, err := keystore.OpenOrCreate(g.dir, o.store)
 	if err != nil {
-		return nil, nil, "", err
+		return nil, nil, entra.RefreshToken{}, err
 	}
 	prover, err := dpop.NewProver(key.Signer)
 	if err != nil {
-		return nil, nil, "", err
+		return nil, nil, entra.RefreshToken{}, err
 	}
 	if note != "" {
 		fmt.Fprintf(o.out, "Key: %s\n", note)
@@ -299,18 +291,15 @@ func signIn(ctx context.Context, g *globalFlags, o signInOptions) (*session.Sess
 	}
 	res, err := entra.Login(ctx, cfg, prover)
 	if err != nil {
-		return nil, nil, "", err
+		return nil, nil, entra.RefreshToken{}, err
 	}
 
 	s := &session.Session{
 		TenantID:      o.tenant,
 		ClientID:      o.clientID,
-		Issuer:        cfg.IssuerURL(),
 		Scheme:        string(o.scheme),
-		TokenEndpoint: res.TokenEndpoint,
 		KeyThumbprint: prover.Thumbprint(),
-		IDToken:       res.IDToken,
-		APIScopes:     keepScopes(g, o),
+		APIScopes:     signInScopes(g, o),
 		SignedInAt:    time.Now().UTC(),
 	}
 	if c := res.Claims; c != nil {
@@ -318,11 +307,14 @@ func signIn(ctx context.Context, g *globalFlags, o signInOptions) (*session.Sess
 		s.Name = c.Name
 		s.Username = c.PreferredUsername
 	}
-	previous, _ := session.Load(g.sessionPath())
-	if err := s.Save(g.sessionPath()); err != nil {
-		return nil, nil, "", fmt.Errorf("save session: %w", err)
+	if id, upn, err := identityFromIDToken(res.IDToken); err == nil {
+		s.Identity, s.UPN = id, upn
 	}
-	fmt.Fprintf(o.out, "Signed in as %s\n", displayName(s))
+	previous := session.LastAccount(g.dir)
+	if err := session.SaveLastAccount(g.dir, s.Account); err != nil {
+		fmt.Fprintf(o.out, "Couldn't save which account this is, for next time: %v\n", err)
+	}
+	fmt.Fprintf(o.out, "Signed in as %s\n", displayName(&s.Account))
 	if previous != nil && previous.Subject != "" && previous.Subject != s.Subject {
 		// A different account from last time: say so, in case this
 		// sign-in wasn't the user's own.
@@ -369,29 +361,6 @@ func addTokenFlags(f flagSet, apiScopes *[]string, jsonOut, allowUnbound *bool) 
 	f.BoolVar(allowUnbound, "allow-unbound", false, "print the token even if Entra didn't bind it to the key (for diagnosing app setup)")
 }
 
-// loadSignedIn loads the saved session and the key, and checks they belong
-// together.
-func loadSignedIn(g *globalFlags) (*session.Session, crypto.Signer, *dpop.Prover, error) {
-	s, err := session.Load(g.sessionPath())
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil, nil, errors.New("not signed in; run 'shoossh login' first")
-	} else if err != nil {
-		return nil, nil, nil, err
-	}
-	key, err := openKey(g)
-	if err != nil {
-		return nil, nil, nil, fmt.Errorf("load key: %w", err)
-	}
-	prover, err := dpop.NewProver(key)
-	if err != nil {
-		return nil, nil, nil, err
-	}
-	if prover.Thumbprint() != s.KeyThumbprint {
-		return nil, nil, nil, errors.New("the key has changed since sign-in; run 'shoossh login' again")
-	}
-	return s, key, prover, nil
-}
-
 func printToken(cmd *cli.Command, tok *entra.APIToken, scopes []string, jsonOut bool) error {
 	out := cmd.OutOrStdout()
 	if jsonOut {
@@ -412,45 +381,57 @@ func printToken(cmd *cli.Command, tok *entra.APIToken, scopes []string, jsonOut 
 func newStatusCmd(g *globalFlags) *cli.Command {
 	return &cli.Command{
 		Use:   "status",
-		Short: "Show who is signed in and which key tokens are bound to",
+		Short: "Show who is signed in, and the agent's state",
 		RunE: func(cmd *cli.Command, _ []string) error {
 			out := cmd.OutOrStdout()
-			s, err := session.Load(g.sessionPath())
-			if errors.Is(err, fs.ErrNotExist) {
-				fmt.Fprintln(out, "Not signed in.")
-				return nil
-			} else if err != nil {
-				return err
-			}
-			if st, err := agent.ReadStatus(g.agentStatusPath()); err == nil && st.State == agent.StateSignedOut && agent.Ping(agentAddressFor(g)) == nil {
-				fmt.Fprintf(out, "Signed out; last signed in as %s\n", displayName(s))
-			} else {
-				fmt.Fprintf(out, "Signed in as:   %s\n", displayName(s))
-			}
-			if id, upn, err := identityFromIDToken(s.IDToken); err == nil {
-				fmt.Fprintf(out, "Identity:       %s %s\n", id, upn)
-				fmt.Fprintln(out, "                (a line for ~/.shoossh/authorized_identities, or after 'allow <account>' in /etc/shoossh/authorized_identities.d)")
-			}
-			fmt.Fprintf(out, "Tenant:         %s\n", s.TenantID)
-			fmt.Fprintf(out, "Client ID:      %s\n", s.ClientID)
-			fmt.Fprintf(out, "PoP scheme:     %s\n", s.Scheme)
-			fmt.Fprintf(out, "Key thumbprint: %s\n", s.KeyThumbprint)
-			fmt.Fprintln(out, "Refresh token:  kept only in the running agent's memory")
-			fmt.Fprintf(out, "Signed in at:   %s\n", s.SignedInAt.Local().Format(time.RFC1123))
-			if key, err := keystore.Open(g.dir); err != nil {
-				fmt.Fprintf(out, "Key:            unavailable (%v)\n", err)
-			} else if p, err := dpop.NewProver(key.Signer); err == nil && p.Thumbprint() != s.KeyThumbprint {
-				fmt.Fprintln(out, "Key:            changed since sign-in; run 'shoossh login' again")
-			} else {
-				fmt.Fprintf(out, "Key:            %s\n", key.Describe())
-			}
+			printSignIn(out, g)
 			printAgentStatus(out, g)
 			return nil
 		},
 	}
 }
 
-func displayName(s *session.Session) string {
+// printSignIn says who is signed in, as the running agent knows it: nothing
+// else does.
+func printSignIn(out io.Writer, g *globalFlags) {
+	s, err := sessionFromAgent(g)
+	if err != nil || s == nil {
+		switch st, _ := agent.ReadStatus(g.agentStatusPath()); {
+		case errors.Is(err, errNoAgent):
+			fmt.Fprintln(out, "Not signed in: no shoossh agent is running")
+		case err != nil:
+			fmt.Fprintf(out, "Couldn't %v\n", err)
+		case st != nil && st.State == agent.StateSignedOut:
+			fmt.Fprintln(out, "Signed out")
+		default:
+			fmt.Fprintln(out, "Not signed in")
+		}
+		if last := session.LastAccount(g.dir); last != nil {
+			fmt.Fprintf(out, "Last account:   %s\n", displayName(last))
+		}
+	} else {
+		fmt.Fprintf(out, "Signed in as:   %s\n", displayName(&s.Account))
+		if s.Identity != "" {
+			fmt.Fprintf(out, "Identity:       %s %s\n", s.Identity, s.UPN)
+			fmt.Fprintln(out, "                (a line for ~/.shoossh/authorized_identities, or after 'allow <account>' in /etc/shoossh/authorized_identities.d)")
+		}
+		fmt.Fprintf(out, "Tenant:         %s\n", s.TenantID)
+		fmt.Fprintf(out, "Client ID:      %s\n", s.ClientID)
+		fmt.Fprintf(out, "PoP scheme:     %s\n", s.Scheme)
+		fmt.Fprintf(out, "Key thumbprint: %s\n", s.KeyThumbprint)
+		fmt.Fprintln(out, "Sign-in:        kept only in the running agent's memory")
+		fmt.Fprintf(out, "Signed in at:   %s\n", s.SignedInAt.Local().Format(time.RFC1123))
+	}
+	if key, err := keystore.Open(g.dir); err != nil {
+		fmt.Fprintf(out, "Key:            unavailable (%v)\n", err)
+	} else if p, err := dpop.NewProver(key.Signer); err == nil && s != nil && p.Thumbprint() != s.KeyThumbprint {
+		fmt.Fprintln(out, "Key:            changed since sign-in; run 'shoossh login' again")
+	} else {
+		fmt.Fprintf(out, "Key:            %s\n", key.Describe())
+	}
+}
+
+func displayName(s *session.Account) string {
 	switch {
 	case s.Name != "" && s.Username != "":
 		return fmt.Sprintf("%s <%s>", s.Name, s.Username)

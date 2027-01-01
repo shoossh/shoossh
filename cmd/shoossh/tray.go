@@ -727,17 +727,11 @@ func (t *trayApp) signInOptions() (signInOptions, error) {
 		return signInOptions{}, errNoSettings
 	}
 	tenant, clientID, scopes := r.Tenant, r.ClientID, []string{r.APIScope}
-	scheme := envOr("SHOOSSH_SCHEME", "shr")
 	hint := ""
-	if s, err := session.Load(t.g.sessionPath()); err == nil && s != nil {
-		hint = s.Username
-		if s.Scheme != "" {
-			scheme = s.Scheme
-		}
-	} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return signInOptions{}, err
+	if last := session.LastAccount(t.g.dir); last != nil {
+		hint = last.Username
 	}
-	sch, err := entra.ParseScheme(scheme)
+	sch, err := entra.ParseScheme(envOr("SHOOSSH_SCHEME", "shr"))
 	if err != nil {
 		return signInOptions{}, err
 	}
@@ -812,19 +806,19 @@ func (t *trayApp) beginSignIn(choose bool) {
 		t.mu.Lock()
 		t.cancelSignIn = cancel
 		t.mu.Unlock()
-		_, _, rt, err := signIn(ctx, t.g, opts)
+		s, _, rt, err := signIn(ctx, t.g, opts)
 		if err == nil && agent.Ping(t.agentAddress()) != nil {
 			// The first sign-in made the key the agent needs: start it now
-			// rather than at the next retry, to hand it the refresh token.
+			// rather than at the next retry, to hand it the sign-in.
 			t.mu.Lock()
 			t.lastStart = time.Time{}
 			t.mu.Unlock()
 			t.superviseAgent()
 		}
 		if err == nil {
-			// The agent, in this process or another, keeps the refresh
-			// token in memory; nothing writes it to disk.
-			err = handToAgent(t.g, rt)
+			// The agent, in this process or another, keeps the sign-in in
+			// memory; nothing writes it to disk.
+			err = handToAgent(t.g, s, rt)
 		}
 		t.mu.Lock()
 		t.signingIn, t.cancelSignIn = false, nil

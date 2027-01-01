@@ -37,8 +37,8 @@ expires. Sign in with 'shoossh login' (or from the tray) while it runs; the
 agent then gets a fresh PoP access token and certificate shortly before each
 one expires, for as long as the refresh token lasts.
 
-The refresh token is kept only in the agent's memory, never on disk, so it
-is gone when the agent stops: sign in again after a restart. If it stops
+The sign-in is kept only in the agent's memory, never on disk, so it is
+gone when the agent stops: sign in again after a restart. If it stops
 working, the agent waits for a new sign-in and carries on.
 
 The key never leaves the agent: ssh asks the agent to sign each login.
@@ -149,6 +149,11 @@ func runAgent(ctx context.Context, g *globalFlags, o agentOptions, logger *log.L
 	}
 
 	logger.Printf("listening on %s", address)
+	if had, err := session.RemoveOld(g.dir); err != nil {
+		logger.Printf("couldn't remove the session file of an earlier version: %v", err)
+	} else if had {
+		logger.Printf("removed the session file of an earlier version: the sign-in is now kept only in memory")
+	}
 
 	pid := os.Getpid()
 	last := agent.State("")
@@ -227,7 +232,7 @@ func logStatus(logger *log.Logger, s agent.Status, last agent.State) {
 
 // issuer returns the agent's way of getting a new certificate, from the
 // refresh token it holds in memory. A new sign-in is handed over through
-// extRefreshToken and used at once.
+// extSignIn and used at once.
 //
 // When the token holds role, it also issues a privileged certificate,
 // which lists the privileged principal too. Hosts that require privilege
