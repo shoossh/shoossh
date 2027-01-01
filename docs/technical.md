@@ -129,7 +129,7 @@ Access tokens are short-lived. Before each one expires, the agent refreshes agai
 - **Entra ignores DPoP.** For a public client it issues plain bearer tokens.
 - **The refresh token is not bound to the key.** With SHR, the token request only names the key, and nothing in it is signed by the key. Entra accepts the refresh token with a request naming a different key, and issues an access token bound to that key.
 
-So a stolen access token is useless without the key, but a stolen **refresh token** is enough to get access tokens for a key of the thief's own, and to log in. Entra refresh tokens last up to 90 days. So shoossh never writes the refresh token to disk. Only the running agent (or the tray, which runs it) holds it, in memory:
+So a stolen access token is useless without the key, but a stolen **refresh token** is enough to get access tokens for a key of the thief's own, and to log in. An Entra refresh token lasts up to 90 days, and each use returns a new one with 90 days of its own, without cancelling the old one. So a thief could keep a stolen token going for as long as Entra allows. That is why shoossh never writes the refresh token to disk. Only the running agent (or the tray, which runs it) holds it, in memory:
 
 - `shoossh login` and the tray's **Sign in…** hand the new refresh token to the agent over its pipe or socket, which only your account can open. Other commands, such as `shoossh token` and `shoossh ssh-cert`, ask the agent for an access token. No request ever returns the refresh token itself.
 - It's **only ever sent to the address it came from**, the token endpoint that issued it. Nothing about that address is built in, so the rule is the same for any identity provider. The token and its address are one sealed value (`internal/entra/refresh.go`), in memory and when `shoossh login` hands it to the agent, and the code that sends it takes no other address. It doesn't follow redirects, the agent takes only an `https` address, and checks each request's address once more just before it goes out. A replacement token is tied to the same address.
@@ -137,6 +137,8 @@ So a stolen access token is useless without the key, but a stolen **refresh toke
 - When the agent stops, or the computer restarts, the token is gone, and you sign in again. The tray does that by itself when it starts. It doesn't force the account picker, so if the browser is still signed in to Microsoft, the sign-in usually finishes without a prompt.
 
 This leaves nothing on disk for someone to copy: other users, someone reading the disk offline, or malware that only reads files. It doesn't stop malware running as you from asking the agent for access tokens, just as it can ask the agent to sign SSH logins. Windows' own sign-in broker (WAM), which binds refresh tokens to the device, would make a stolen token useless elsewhere.
+
+**If a refresh token may have been stolen,** have an Entra administrator open the user and choose **Revoke sessions**. Signing out of shoossh isn't enough: it only makes the agent forget its own copy. Access tokens already issued keep working until they expire, usually within about an hour; to block logins to a server at once, remove the person's grants there. To limit how long a stolen token can be used at all, set a sign-in frequency with [Conditional Access](idp_registration.md#7-conditional-access-recommended): an app can't ask Entra for a shorter refresh token.
 
 ([MSAL: proof-of-possession tokens](https://learn.microsoft.com/en-us/entra/msal/dotnet/advanced/proof-of-possession-tokens))
 
@@ -281,7 +283,7 @@ It isn't built for macOS.
 
 **Step 4: install the verifier on the SSH host.** The verifier is the same binary, run by `sshd` as `shoossh verify --connection %C %u %k %t`.
 
-*On Debian and Ubuntu*, build the packages from the `debian/` directory and install them on the host. `dpkg-buildpackage` writes them to the parent folder, versioned from `debian/changelog`. It needs debhelper, config-package-dev and Go 1.26 (`golang-1.26-go` from trixie-backports), but not root. Add `-B -aarm64` to cross-build. `./build.sh` builds everything a release has (the packages, the Windows installer and Linux binaries) into `dist/`, as the release workflow does:
+*On Debian and Ubuntu*, build the packages from the `debian/` directory and install them on the host. `dpkg-buildpackage` writes them to the parent folder, versioned from `debian/changelog`. It needs debhelper, config-package-dev and Go 1.26.12 or later (`golang-1.26-go` from trixie-backports), but not root. Add `-B -aarm64` to cross-build. `./build.sh` builds everything a release has (the packages, the Windows installer and Linux binaries) into `dist/`, as the release workflow does:
 
 ```
 sudo apt install debhelper config-package-dev golang-1.26-go/trixie-backports

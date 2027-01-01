@@ -173,8 +173,10 @@ func TestAddedCertificate(t *testing.T) {
 	}
 
 	_, other := newEd25519(t)
-	bad := &ssh.Certificate{Key: other, CertType: ssh.UserCert, ValidBefore: ssh.CertTimeInfinity}
-	_ = bad.SignCert(rand.Reader, ca)
+	bad := &ssh.Certificate{Key: other, CertType: ssh.UserCert, ValidPrincipals: []string{"alice"}, ValidBefore: ssh.CertTimeInfinity}
+	if err := bad.SignCert(rand.Reader, ca); err != nil {
+		t.Fatal(err)
+	}
 	if err := c.Add(sshagent.AddedKey{PrivateKey: priv, Certificate: bad}); err == nil {
 		t.Error("accepted a certificate for a different key")
 	}

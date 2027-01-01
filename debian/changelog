@@ -1,3 +1,16 @@
+shoossh (0.3.12) unstable; urgency=medium
+
+  * Build with Go 1.26.12. The Windows installer and the plain Linux
+    programs were built with Go 1.26.0, which has known vulnerabilities in
+    code shoossh uses, such as TLS and certificate checks. go.mod now
+    refuses an older Go.
+  * Update golang.org/x/crypto to 0.62.0.
+  * Releases are checked with govulncheck, and aren't built if shoossh's
+    code can reach a known vulnerability.
+  * Docs: how long a stolen refresh token lasts, and how to cut it off.
+
+ -- David Cureton <david.cureton@dcureton.com>  Fri, 01 Jan 2027 18:47:36 +1100
+
 shoossh (0.3.11) unstable; urgency=medium
 
   * The whole sign-in is kept only in the agent's memory, not just the

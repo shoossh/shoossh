@@ -1,7 +1,7 @@
 # Build a release when a version tag is pushed, for example:
 #   git tag -a v0.2.0 -m "shoossh 0.2.0" && git push origin v0.2.0
 #
-# It tests (as an ordinary user), builds the Debian packages (amd64,
+# It tests (as an ordinary user), checks for known vulnerabilities, builds the Debian packages (amd64,
 # arm64), the Windows MSI and plain Linux binaries, and creates a *draft*
 # GitHub release with them and their SHA-256 checksums. Check the draft,
 # then publish it by hand.
@@ -38,8 +38,37 @@ jobs:
           GOOS=windows go vet ./...
           go test -count=1 ./...
 
+  vulncheck:
+    # Fails if shoossh's code can reach a known vulnerability in Go or in a
+    # module. To fix it, raise the version in go.mod (for Go itself, the
+    # "go" line, and debian/control's to match).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # Go's own scanner, at a fixed version that Go's checksum database
+      # verifies. It isn't a dependency of shoossh.
+      - name: Install govulncheck
+        run: GOBIN="$RUNNER_TEMP/bin" go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+
+      - name: Linux code
+        run: '"$RUNNER_TEMP/bin/govulncheck" ./...'
+
+      - name: Windows code
+        if: success() || failure()
+        env:
+          GOOS: windows
+        run: '"$RUNNER_TEMP/bin/govulncheck" ./...'
+
   build:
-    needs: test
+    needs: [test, vulncheck]
     runs-on: ubuntu-latest
     # The same Debian release the packages are built and tested on.
     container: debian:trixie
