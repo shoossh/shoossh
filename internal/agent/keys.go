@@ -100,7 +100,8 @@ func (i *AddedKeyInfo) Describe() string {
 }
 
 // WatchKeys calls fn with a line for the log whenever keys are added or
-// removed, or the agent is locked or unlocked.
+// removed, the agent is locked or unlocked, or keys are requested while the
+// screen is locked.
 func (a *Agent) WatchKeys(fn func(string)) {
 	a.mu.Lock()
 	defer a.mu.Unlock()

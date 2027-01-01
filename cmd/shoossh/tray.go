@@ -599,9 +599,11 @@ func (t *trayApp) forgetHost(i int) {
 	t.showGrants(grants)
 }
 
-// agentKeys lists the keys the agent offers.
+// agentKeys lists the keys the agent offers. It asks on the control
+// socket, so the agent can tell it from ssh asking, which it logs while the
+// screen is locked.
 func (t *trayApp) agentKeys() ([]*sshagent.Key, error) {
-	conn, err := agent.Dial(t.agentAddress())
+	conn, err := agent.Dial(controlAddressFor(t.g))
 	if err != nil {
 		return nil, err
 	}

@@ -220,8 +220,18 @@ func (a *Agent) privileged() *ssh.Certificate {
 // host refuses the ordinary one. Added keys follow. A locked agent, or one
 // on a locked computer (SetScreenLock), lists nothing.
 func (a *Agent) List() ([]*sshagent.Key, error) {
-	if a.Locked() || a.behindScreenLock() {
-		return nil, nil
+	keys, _ := a.list()
+	return keys, nil
+}
+
+// list is List, and reports whether the screen lock is what held the keys
+// back.
+func (a *Agent) list() (offered []*sshagent.Key, screenLocked bool) {
+	if a.Locked() {
+		return nil, false
+	}
+	if a.behindScreenLock() {
+		return nil, true
 	}
 	var keys []*sshagent.Key
 	for _, cert := range []*ssh.Certificate{a.Certificate(), a.privileged()} {
@@ -229,7 +239,7 @@ func (a *Agent) List() ([]*sshagent.Key, error) {
 			keys = append(keys, &sshagent.Key{Format: cert.Type(), Blob: cert.Marshal(), Comment: "shoossh " + cert.KeyId})
 		}
 	}
-	return append(keys, a.addedKeys()...), nil
+	return append(keys, a.addedKeys()...), false
 }
 
 // Sign implements agent.Agent.

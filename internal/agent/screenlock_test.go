@@ -2,10 +2,12 @@ package agent
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/shoossh/shoossh/internal/sshcert"
+	sshagent "golang.org/x/crypto/ssh/agent"
 )
 
 // While the screen is locked nothing is listed or signed, and nobody is
@@ -59,5 +61,32 @@ func TestScreenLock(t *testing.T) {
 	a.SetScreenLock(nil) // the setting is off
 	if keys, _ := c.List(); len(keys) != 1 {
 		t.Errorf("off: %d keys", len(keys))
+	}
+}
+
+// Keys requested while the screen is locked are logged, except on the
+// control socket, where the tray asks every few seconds.
+func TestScreenLockLogsRequests(t *testing.T) {
+	a, err := New(newKey(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []string
+	a.WatchKeys(func(s string) { lines = append(lines, s) })
+	locked := false
+	a.SetScreenLock(func() bool { return locked })
+	ask := func(c sshagent.ExtendedAgent) {
+		c.List()
+		c.Extension(sshcert.PAMCertificatesExtension, nil)
+	}
+	ask(a.Conn())
+	locked = true
+	ask(a.Control())
+	if len(lines) != 0 {
+		t.Errorf("unlocked, or on the control socket: logged %q", lines)
+	}
+	ask(a.Conn())
+	if len(lines) != 2 || !strings.HasPrefix(lines[0], "keys requested") || !strings.HasPrefix(lines[1], "PAM certificates requested") {
+		t.Errorf("locked: logged %q", lines)
 	}
 }

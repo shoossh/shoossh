@@ -237,6 +237,18 @@ func (a *Agent) SetBindLog(f func(BindEvent)) {
 // server's signature, and whether it is forwarding requests from it.
 const sessionBindExt = "session-bind@openssh.com"
 
+// List lists the agent's keys, and logs it when the screen lock holds them
+// back: ssh then gives up without asking to sign, so the sign log has
+// nothing. Requests on the control socket aren't logged: the tray lists
+// the keys there every few seconds for its menu.
+func (c *conn) List() ([]*sshagent.Key, error) {
+	keys, screenLocked := c.Agent.list()
+	if screenLocked && !c.control {
+		c.Agent.tell("keys requested while this computer is locked: none offered")
+	}
+	return keys, nil
+}
+
 // Extension handles session-bind itself, and passes on the rest: on the
 // control socket, the agent's control extensions too.
 func (c *conn) Extension(name string, contents []byte) ([]byte, error) {
@@ -244,7 +256,11 @@ func (c *conn) Extension(name string, contents []byte) ([]byte, error) {
 		if c.control {
 			return c.Agent.controlExtension(name, contents)
 		}
-		return c.Agent.Extension(name, contents)
+		reply, err := c.Agent.Extension(name, contents)
+		if errors.Is(err, ErrScreenLocked) { // the PAM certificates: nothing else gives this
+			c.Agent.tell("PAM certificates requested while this computer is locked: refused")
+		}
+		return reply, err
 	}
 	var msg struct {
 		HostKey    []byte
