@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
@@ -170,20 +169,6 @@ func TestSettingsPageInherited(t *testing.T) {
 	_, body := get(t, u)
 	if !strings.Contains(body, `placeholder="`+pageClient+`"`) || !strings.Contains(body, "from an environment variable") {
 		t.Errorf("inherited value not shown")
-	}
-}
-
-// The page shows what's installed and where its files are.
-func TestSettingsPageAbout(t *testing.T) {
-	old := version
-	version = "0.1.99"
-	t.Cleanup(func() { version = old })
-	_, u, _ := newPage(t, "")
-	_, body := get(t, u)
-	for _, want := range []string{"<dt>Version</dt><dd>0.1.99</dd>", "<dt>Settings</dt>", "settings.json", "tray.log", runtime.Version()} {
-		if !strings.Contains(body, want) {
-			t.Errorf("page lacks %q", want)
-		}
 	}
 }
 

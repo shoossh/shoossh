@@ -69,6 +69,7 @@ type Agent struct {
 	// screenLocked: see SetScreenLock.
 	screenLocked func() bool
 	hold         string // see SetHold
+	userLocked   bool   // see SetUserLock
 }
 
 // ExtensionFunc answers an agent protocol extension request. Its reply is
@@ -219,8 +220,8 @@ func (a *Agent) privileged() *ssh.Certificate {
 // expired one is withdrawn rather than offered to be refused. The ordinary
 // certificate comes first, so ssh tries the privileged one only when a
 // host refuses the ordinary one. Added keys follow. A locked agent, or one
-// on a locked computer (SetScreenLock) or on hold (SetHold), lists
-// nothing.
+// on a locked computer (SetScreenLock), locked by the user (SetUserLock) or
+// on hold (SetHold), lists nothing.
 func (a *Agent) List() ([]*sshagent.Key, error) {
 	keys, _ := a.list()
 	return keys, nil

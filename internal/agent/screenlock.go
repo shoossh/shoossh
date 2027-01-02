@@ -30,7 +30,8 @@ func (a *Agent) behindScreenLock() bool {
 	return locked != nil && locked()
 }
 
-// ErrHeld is returned for requests refused because of SetHold.
+// ErrHeld is returned for requests refused because of SetHold or
+// SetUserLock.
 var ErrHeld = errors.New("agent: not answering")
 
 // SetHold makes the agent offer and sign with no key, as while the screen is
@@ -41,11 +42,33 @@ func (a *Agent) SetHold(why string) {
 	a.hold = why
 }
 
+// whyUserLocked is the reason in the log while SetUserLock is on.
+const whyUserLocked = "shoossh is locked"
+
+// SetUserLock locks or unlocks the agent for the user: while locked it
+// offers and signs with no key, as while the screen is locked, whatever
+// SetScreenLock says.
+func (a *Agent) SetUserLock(locked bool) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.userLocked = locked
+}
+
+// UserLocked reports whether SetUserLock has locked the agent.
+func (a *Agent) UserLocked() bool {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.userLocked
+}
+
 // heldBack returns why the agent isn't answering requests for keys: an
 // ErrHeld or ErrScreenLocked, or nil. Call it without a.mu held.
 func (a *Agent) heldBack() error {
 	a.mu.RLock()
 	why := a.hold
+	if why == "" && a.userLocked {
+		why = whyUserLocked
+	}
 	a.mu.RUnlock()
 	if why != "" {
 		return fmt.Errorf("%w: %s", ErrHeld, why)

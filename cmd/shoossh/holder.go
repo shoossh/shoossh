@@ -418,6 +418,9 @@ func (h *tokenHolder) serveExtensions(ctx context.Context, a *agent.Agent) {
 		if err := json.Unmarshal(contents, &req); err != nil {
 			return nil, err
 		}
+		if a.UserLocked() {
+			return json.Marshal(accessTokenReply{Error: errUserLocked.Error()})
+		}
 		rctx, cancel := context.WithTimeout(ctx, time.Minute)
 		defer cancel()
 		var reply accessTokenReply

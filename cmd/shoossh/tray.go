@@ -135,6 +135,9 @@ type trayApp struct {
 	// signInOther signs in with the account chooser, whatever account the
 	// browser's Microsoft session holds.
 	signInOther *systray.MenuItem
+	// lock locks the agent, or unlocks it while isLocked.
+	lock     *systray.MenuItem
+	isLocked bool
 	// cancelSignIn stops the sign-in under way, if any.
 	cancelSignIn context.CancelFunc
 	changed      chan struct{}
@@ -190,7 +193,7 @@ func (t *trayApp) onReady() {
 	t.signIn = systray.AddMenuItem("Sign in…", "Sign in to Entra again in your browser")
 	t.signInOther = systray.AddMenuItem("Sign in with another account…", "Choose which Microsoft account to sign in with")
 	t.signOut = systray.AddMenuItem("Sign out", "Forget the sign-in: SSH logins need a new sign-in")
-	t.settingsItem = systray.AddMenuItem("Settings…", "Tenant, app and API scope")
+	t.lock = systray.AddMenuItem(lockTitle, lockHint)
 	t.renew = systray.AddMenuItem("Renew now", "Get a new certificate now")
 	t.priv = systray.AddMenuItem("Privileged access", "Allow privileged requests, such as root logins and sudo, without a pop-up, for a while. Requests from servers still ask")
 	for _, d := range privDurations {
@@ -233,6 +236,11 @@ func (t *trayApp) onReady() {
 	go forwardClicks(t.ctx, t.forgetAll.ClickedCh, hostClicked, -1)
 	t.hostsMenu.Hide()
 	systray.AddSeparator()
+	about := systray.AddMenuItem("About", "The shoossh version, and where its files are")
+	for _, line := range t.aboutLines() {
+		about.AddSubMenuItem(line, "") // enabled, as grey text is hard to read; a click only closes the menu
+	}
+	t.settingsItem = systray.AddMenuItem("Settings…", "Tenant, app and API scope")
 	openLog := systray.AddMenuItem("Open log", "Open tray.log")
 	quit := systray.AddMenuItem("Quit", "Stop the tray and its agent")
 
@@ -257,6 +265,11 @@ func (t *trayApp) onReady() {
 				}
 			case <-t.signInOther.ClickedCh:
 				t.beginSignIn(true, false)
+			case <-t.lock.ClickedCh:
+				lock := !t.isLocked
+				if _, err := askLock(t.g, &lock); err != nil {
+					t.logger.Printf("lock: %v", err)
+				}
 			case <-t.settingsItem.ClickedCh:
 				t.settings.open()
 			case <-t.signOut.ClickedCh:
@@ -377,6 +390,13 @@ func (t *trayApp) refresh() {
 		st = nil
 	}
 	v := tray.Describe(st, running, time.Now())
+	t.isLocked = false
+	if running {
+		t.isLocked, _ = askLock(t.g, nil)
+	}
+	if t.isLocked {
+		v = v.Locked()
+	}
 
 	t.mu.Lock()
 	inProcess, agentErr := t.renewer != nil, t.agentErr
@@ -497,6 +517,18 @@ func (t *trayApp) refresh() {
 	} else {
 		t.signOut.Hide()
 	}
+	if t.isLocked {
+		t.lock.SetTitle("Unlock")
+		t.lock.SetTooltip("Answer SSH logins and sudo requests again")
+	} else {
+		t.lock.SetTitle(lockTitle)
+		t.lock.SetTooltip(lockHint)
+	}
+	if running {
+		t.lock.Show()
+	} else {
+		t.lock.Hide()
+	}
 	if pm := privilegedMenu(st, running, privilegedRole(), time.Now()); pm.show && !t.privilegedRefused() {
 		t.priv.Show()
 		if pm.on {
@@ -516,6 +548,12 @@ func (t *trayApp) refresh() {
 		t.renew.Hide() // another process's agent renews by itself; or it can't help
 	}
 }
+
+// The Lock item, while unlocked.
+const (
+	lockTitle = "Lock"
+	lockHint  = "Offer no keys and refuse SSH logins and sudo requests until you unlock"
+)
 
 // maxKeySlots is how many added keys the tray's menu lists.
 const maxKeySlots = 12

@@ -391,17 +391,22 @@ func (d *settingsDialog) makeFonts() { d.font, d.bold = messageFonts(d.dpi, 600)
 // semibold, 700 bold) from Windows' message font, the one dialogs use, at
 // dpi. The caller deletes them.
 func messageFonts(dpi, boldWeight int32) (font, bold uintptr) {
+	lf := messageFont(dpi)
+	font, _, _ = procCreateFontIndirectW.Call(uintptr(unsafe.Pointer(&lf)))
+	lf.Weight = boldWeight
+	bold, _, _ = procCreateFontIndirectW.Call(uintptr(unsafe.Pointer(&lf)))
+	return font, bold
+}
+
+// messageFont is Windows' message font.
+func messageFont(dpi int32) logFontW {
 	var ncm nonClientMetricsW
 	ncm.Size = uint32(unsafe.Sizeof(ncm))
 	if r, _, _ := procSystemParametersInfoW.Call(spiGetNonClientMetrics, uintptr(ncm.Size), uintptr(unsafe.Pointer(&ncm)), 0); r == 0 {
 		ncm.MessageFont = logFontW{Height: -12 * dpi / 96, Weight: 400}
 		copy(ncm.MessageFont.FaceName[:], windows.StringToUTF16("Segoe UI"))
 	}
-	lf := ncm.MessageFont
-	font, _, _ = procCreateFontIndirectW.Call(uintptr(unsafe.Pointer(&lf)))
-	lf.Weight = boldWeight
-	bold, _, _ = procCreateFontIndirectW.Call(uintptr(unsafe.Pointer(&lf)))
-	return font, bold
+	return ncm.MessageFont
 }
 
 func (d *settingsDialog) scale(v int32) int32 { return v * d.dpi / 96 }
@@ -547,9 +552,7 @@ func (d *settingsDialog) build(hwnd windows.HWND, user settings.Settings, errs m
 	d.child(hwnd, "BUTTON", "Save and sign in", wsTabStop|bsDefPushButton, 0, bx, y, bw, bh, idOK, d.font)
 	d.child(hwnd, "BUTTON", "Save", wsTabStop, 0, bx+bw+gap, y, sw, bh, idSave, d.font)
 	d.child(hwnd, "BUTTON", "Close", wsTabStop, 0, bx+bw+sw+2*gap, y, sw, bh, idCancel, d.font)
-	y += bh + d.scale(dlgSpace)
-	text("shoossh "+currentBuild().short()+" · settings in "+filepath.Join(d.t.g.dir, settings.FileName), d.font, "grey")
-	y += d.scale(dlgMargin)
+	y += bh + d.scale(dlgMargin)
 
 	d.showTabControls()
 

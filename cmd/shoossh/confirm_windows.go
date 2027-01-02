@@ -6,6 +6,7 @@ import (
 	"time"
 	"unsafe"
 
+	"golang.org/x/crypto/ssh"
 	"golang.org/x/sys/windows"
 
 	"github.com/shoossh/shoossh/internal/agent"
@@ -26,17 +27,18 @@ var (
 // idYes is MessageBox's answer for the Yes button.
 const idYes = 6
 
-// askUser asks in shoossh's own dialog, with names in bold, or if that
-// can't open, a message box.
-func askUser(title string, m message, timeout time.Duration, choices askChoices) (agent.Answer, error) {
-	if answer, err := askDialog(title, m, timeout, choices); err == nil {
+// askUser asks in shoossh's own window, or if that can't open, a message
+// box.
+func askUser(r agent.SignRequest, names func(ssh.PublicKey) string, timeout time.Duration) (agent.Answer, error) {
+	if answer, err := askDialog(confirmTitle, viewRequest(r, names), timeout); err == nil {
 		return answer, nil
 	}
-	return askMessageBox(title, m.plain(), timeout)
+	r.CanAllowForHost, r.CanAlwaysForHost = false, false // it has only Yes and No
+	return askMessageBox(confirmTitle, confirmText(r, names).plain(), timeout)
 }
 
-// askMessageBox shows a Yes/No message box, without the choices,, No by default so a stray Enter
-// refuses, on top of other windows. It returns an error only when it
+// askMessageBox shows a Yes/No message box, No by default so a stray
+// Enter refuses, on top of other windows. It returns an error only when it
 // couldn't ask.
 func askMessageBox(title, text string, timeout time.Duration) (agent.Answer, error) {
 	t, err := windows.UTF16PtrFromString(text)

@@ -160,6 +160,31 @@ func TestSignInKeptInMemory(t *testing.T) {
 	if s := status(); !strings.Contains(s, "Signed in as:   Bob <bob@example.com>") || !strings.Contains(s, "Identity:       tid:oid bob@example.com") || strings.Contains(s, "SECRET") {
 		t.Errorf("signed in:\n%s", s)
 	}
+	// Locked, it gives out no token, says so, and stays signed in.
+	yes, no := true, false
+	if locked, err := askLock(g, &yes); err != nil || !locked {
+		t.Fatalf("lock: %v, %v", locked, err)
+	}
+	if _, err := tokenFromAgent(g, nil, false); err == nil || !strings.Contains(err.Error(), "locked") {
+		t.Errorf("a token while locked: %v", err)
+	}
+	agentStatus := func() string {
+		var b bytes.Buffer
+		printAgentStatus(&b, g)
+		return b.String()
+	}
+	if s := status() + agentStatus(); !strings.Contains(s, "Locked:") || !strings.Contains(s, "Signed in as:   Bob") {
+		t.Errorf("locked:\n%s", s)
+	}
+	if locked, err := askLock(g, &no); err != nil || locked {
+		t.Fatalf("unlock: %v, %v", locked, err)
+	}
+	if _, err := tokenFromAgent(g, nil, false); err != nil {
+		t.Errorf("unlocked: %v", err)
+	}
+	if s := agentStatus(); !strings.Contains(s, "Agent:") || strings.Contains(s, "Locked:") {
+		t.Errorf("unlocked:\n%s", s)
+	}
 	os.Remove(sessionFile)
 	entries, _ := os.ReadDir(dir)
 	for _, e := range entries {

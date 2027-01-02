@@ -226,7 +226,7 @@ shoossh privileged 1h
 shoossh privileged off
 ```
 
-While it's on, shoossh still asks about requests forwarded from a server, such as sudo there. To stop it asking for a while, choose **Yes, for 1 hour** in the pop-up, which covers only that server. It also asks about whatever **Ask before each SSH login** covers.
+While it's on, shoossh still asks about requests forwarded from a server, such as sudo there. To stop it asking for a while, allow the server for 1 hour in the pop-up, which covers only that server. It also asks about whatever **Ask before each SSH login** covers.
 
 The menu item appears only if you have the role. **Privileged requests** in Settings can also make shoossh always ask (`ask`), or refuse them all (`deny`); the default is `ask-when-off`. Administrators can set it with the `PrivilegedRequests` policy value on Windows, or `privileged_requests` in `/etc/shoossh/client.json` on Linux.
 
@@ -241,7 +241,7 @@ shoossh can ask you with a pop-up before it signs each SSH login. Choose under *
 
 The pop-up names the account, and the server when your `~/.ssh/known_hosts` names it, or else its host key fingerprint. **No** is the default button, and the answer after 30 seconds. Tools that open many connections at once, such as WinSCP or Ansible, ask once per connection.
 
-The pop-up shows the account and the server in bold. On Linux it uses `zenity` when it's installed, and otherwise the standard `ssh-askpass` dialog, in plain text: install the `zenity` or `ssh-askpass` package. Setting `SSH_ASKPASS`, to `ksshaskpass` for example, picks that program instead. Without either, or without a desktop, logins that need confirming are refused. Every request to sign goes in the agent's log, whether or not you were asked: the account, the server, and whether it was signed. `shoossh agent --confirm all` sets it on the command line. Where your organisation sets it, the Settings page shows it read-only; otherwise the stricter of the setting and `--confirm` applies.
+The pop-up shows the account and the server in bold. On Windows it's a window of shoossh's own. On Linux it uses `zenity` when it's installed, and otherwise the standard `ssh-askpass` dialog, in plain text: install the `zenity` or `ssh-askpass` package. Setting `SSH_ASKPASS`, to `ksshaskpass` for example, picks that program instead. Without either, or without a desktop, logins that need confirming are refused. Every request to sign goes in the agent's log, whether or not you were asked: the account, the server, and whether it was signed. `shoossh agent --confirm all` sets it on the command line. Where your organisation sets it, the Settings page shows it read-only; otherwise the stricter of the setting and `--confirm` applies.
 
 ## While the computer is locked
 
@@ -252,18 +252,20 @@ This is on by default. If you need logins to work while you're away, such as a l
 - **Windows:** a disconnected Remote Desktop session, or one left by switching user, counts as locked too.
 - **Linux:** shoossh asks `systemd-logind`, which GNOME and KDE tell when they lock. It can't see simple screen lockers such as `i3lock`. If you're logged in to a desktop that's locked, shoossh refuses requests from your SSH sessions to that computer as well. Without a desktop, the computer always counts as unlocked.
 
+To hold shoossh back at any other time, choose **Lock** in the tray, or run `shoossh lock`. It stays locked until you choose **Unlock** or run `shoossh unlock`; see [Locking shoossh](shoossh-tray.md#locking-shoossh).
+
 ## sudo and other PAM requests
 
 For these, the agent gets a second pass, for the `pam.login` scope on the same API, when it gets the SSH one. Until your organisation sets up that scope, `shoossh status` and the tray say *PAM unavailable*. To use another scope, set `SHOOSSH_PAM_SCOPE` to it in full, such as `api://<application-id>/pam.login`.
 
-When a server's sudo (or another PAM service set up for shoossh) asks for your shoossh pass, the pop-up says so: *Let alice run sudo on web1 (SHA256:…) without a password*. The server signs each request with its SSH host key, and shoossh identifies the server by that key. When it can be sure the request comes straight from that server, the pop-up offers more answers:
+When a server's sudo (or another PAM service set up for shoossh) asks for your shoossh pass, the pop-up says so: *Let alice run sudo on web1 (SHA256:…) without a password*. The server signs each request with its SSH host key, and shoossh identifies the server by that key. When it can be sure the request comes straight from that server, the pop-up offers to stop asking, with **Don't ask again for this server** on Windows and a button for each on Linux:
 
-- **Yes, for 1 hour** and **Yes, for 8 hours**: requests from that server, by its host key, go ahead without asking for that long. Given to sudo, it covers sudo too; given to a request that raises no rights, only those. It's kept in memory, so restarting the agent or signing out forgets it. The tray's **Allowed hosts** menu lists these, and choosing one forgets it.
-- **Always on this host**: only for requests that raise no rights, never for sudo. It's kept in `allowed_hosts` in shoossh's folder.
+- **For 1 hour** or **for 8 hours**: requests from that server, by its host key, go ahead without asking for that long. Given to sudo, it covers sudo too; given to a request that raises no rights, only those. It's kept in memory, so restarting the agent or signing out forgets it. The tray's **Allowed hosts** menu lists these, and choosing one forgets it.
+- **From now on** (**Always on this host** on Linux): only for requests that raise no rights, never for sudo. It's kept in `allowed_hosts` in shoossh's folder.
 
 `shoossh hosts` lists both kinds, and `shoossh hosts forget <fingerprint>` (or `forget all`) stops allowing them.
 
-SSH logins get the same two timed buttons when OpenSSH's session binding proves the server; see [Allowing a host for a while](shoossh-tray.md#allowing-a-host-for-a-while).
+SSH logins get the same two times when OpenSSH's session binding proves the server; see [Allowing a host for a while](shoossh-tray.md#allowing-a-host-for-a-while).
 
 shoossh is sure when the request comes through agent forwarding from the same server (OpenSSH 8.9 or later), or from a program on your own computer, checked against its own host keys. If a request names one server but comes through another, as a relay would, the pop-up warns you and offers only Yes and No; that's also what you see for a sudo two hops away. With PuTTY or an older OpenSSH, which don't prove the server, it offers only Yes and No. With **Privileged requests** set to `ask`, sudo pop-ups offer only Yes and No.
 

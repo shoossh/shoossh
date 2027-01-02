@@ -148,7 +148,7 @@ func describeConfirm(m agent.ConfirmMode) string {
 // sign log records the answer; this logs only a pop-up that couldn't open.
 func confirmer(logger *log.Logger) agent.ConfirmFunc {
 	return func(r agent.SignRequest) agent.Answer {
-		answer, err := askUser(confirmTitle, confirmText(r, knownHostNames), confirmTimeout, askChoicesFor(r))
+		answer, err := askUser(r, knownHostNames, confirmTimeout)
 		if err != nil {
 			logger.Printf("couldn't ask about %s: %v", describeRequest(r, knownHostNames), err)
 			return agent.NotShown
@@ -157,7 +157,7 @@ func confirmer(logger *log.Logger) agent.ConfirmFunc {
 	}
 }
 
-// askChoices are the answers a pop-up offers beyond Yes and No.
+// askChoices are the answers a zenity pop-up offers beyond Yes and No.
 type askChoices struct {
 	forHost, always bool
 }

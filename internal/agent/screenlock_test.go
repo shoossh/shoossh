@@ -134,3 +134,56 @@ func TestHold(t *testing.T) {
 		t.Errorf("released: %v", err)
 	}
 }
+
+// Locked by the user, the agent lists and signs nothing, added keys
+// included, even while the screen lock is ignored. ssh-add -X doesn't
+// unlock it.
+func TestUserLock(t *testing.T) {
+	key := newKey(t)
+	a, err := New(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cert, pam := newCert(t, key, time.Hour), newPAMCert(t, key, false)
+	if err := errors.Join(a.SetCertificate(cert), a.SetPAMCertificates(pam, nil)); err != nil {
+		t.Fatal(err)
+	}
+	c := connClient(t, a)
+	if err := c.Add(sshagent.AddedKey{PrivateKey: newKey(t)}); err != nil {
+		t.Fatal(err)
+	}
+	asked := 0
+	a.SetConfirm(ConfirmAll, func(SignRequest) Answer { asked++; return Approved })
+	var last SignEvent
+	a.SetSignLog(func(ev SignEvent) { last = ev })
+	a.SetScreenLock(nil)
+	a.SetUserLock(true)
+	refused := func(when string) {
+		t.Helper()
+		if keys, err := c.List(); err != nil || len(keys) != 0 {
+			t.Errorf("%s: %d keys, %v", when, len(keys), err)
+		}
+		if _, err := c.Sign(cert, loginData("alice", cert)); err == nil || asked != 0 {
+			t.Errorf("%s: signed %v, asked %d", when, err == nil, asked)
+		}
+		if last.Refused != "shoossh is locked" {
+			t.Errorf("%s: log %+v", when, last)
+		}
+		if _, err := c.Extension(sshcert.PAMCertificatesExtension, nil); err == nil {
+			t.Errorf("%s: PAM certificates handed out", when)
+		}
+	}
+	refused("locked")
+	if err := errors.Join(c.Lock([]byte("x")), c.Unlock([]byte("x"))); err != nil {
+		t.Fatal(err)
+	}
+	refused("after ssh-add -x and -X")
+
+	a.SetUserLock(false)
+	if keys, err := c.List(); err != nil || len(keys) != 2 {
+		t.Errorf("unlocked: %d keys, %v", len(keys), err)
+	}
+	if _, err := c.Sign(cert, loginData("alice", cert)); err != nil || asked != 1 {
+		t.Errorf("unlocked: %v, asked %d", err, asked)
+	}
+}

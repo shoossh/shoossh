@@ -72,7 +72,7 @@ func newRootCmd() *cli.Command {
 		Version: currentBuild().String(),
 	}
 	root.PersistentFlags().StringVar(&g.dir, "dir", defaultDir(), "directory for the key and settings")
-	root.AddCommand(newLoginCmd(g), newTokenCmd(g), newSSHCertCmd(g), newAgentCmd(g), newStatusCmd(g), newPrivilegedCmd(g), newHostsCmd(g), newLogoutCmd(g), newTrayCmd(g), newOpenURLCmd(g), newSSHLinksCmd())
+	root.AddCommand(newLoginCmd(g), newTokenCmd(g), newSSHCertCmd(g), newAgentCmd(g), newStatusCmd(g), newLockCmd(g), newUnlockCmd(g), newPrivilegedCmd(g), newHostsCmd(g), newLogoutCmd(g), newTrayCmd(g), newOpenURLCmd(g), newSSHLinksCmd())
 	return root
 }
 
@@ -513,6 +513,9 @@ func printAgentStatus(out io.Writer, g *globalFlags) {
 		return
 	}
 	fmt.Fprintf(out, "Agent:          %s, on %s (pid %d)\n", st.State, st.Socket, st.PID)
+	if locked, _ := askLock(g, nil); locked {
+		fmt.Fprintln(out, "Locked:         yes, refusing every request ('shoossh unlock' to unlock)")
+	}
 	if names, _ := agent.PageantPipeNames(); len(names) > 0 {
 		// Compare with the pipe a real Pageant makes, if PuTTY can't find it.
 		fmt.Fprintf(out, "PuTTY (Pageant): %s\n", strings.Join(names, ", "))

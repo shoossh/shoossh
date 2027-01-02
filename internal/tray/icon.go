@@ -10,7 +10,8 @@ import (
 )
 
 // The icon is a disc in the state's colour with a white swoosh, the same
-// mark as the sign-in page, or an exclamation mark when the user must act.
+// mark as the sign-in page, an exclamation mark when the user must act, or a
+// padlock while locked.
 // It is drawn in code, so there are no image files to keep in step.
 
 var kindColours = [...]color.NRGBA{
@@ -18,6 +19,7 @@ var kindColours = [...]color.NRGBA{
 	KindBusy:      {0x3b, 0x82, 0xc4, 0xff}, // blue
 	KindAttention: {0xd9, 0x48, 0x0f, 0xff}, // orange-red
 	KindStopped:   {0x8a, 0x8f, 0x98, 0xff}, // grey
+	KindLocked:    {0x5f, 0x65, 0x70, 0xff}, // dark grey
 }
 
 // Render draws the icon for kind at size×size pixels.
@@ -27,6 +29,9 @@ func Render(kind Kind, size int) *image.NRGBA {
 	glyph := inSwoosh
 	if kind == KindAttention {
 		glyph = inExclamation // a tick would say all is well
+	}
+	if kind == KindLocked {
+		glyph = inPadlock
 	}
 	const ss = 4 // supersampling per axis, for smooth edges
 	for py := 0; py < size; py++ {
@@ -66,6 +71,18 @@ func inExclamation(x, y float64) bool {
 	const top, bottom, halfWidth = 0.24, 0.58, 0.075
 	cy := math.Max(top, math.Min(bottom, y))
 	return math.Hypot(x-0.5, y-cy) <= halfWidth || math.Hypot(x-0.5, y-0.75) <= 0.08
+}
+
+// inPadlock reports whether (x, y) is on a closed padlock: a body, and a
+// shackle whose ends run down into it.
+func inPadlock(x, y float64) bool {
+	const top, bottom, halfWidth = 0.46, 0.75, 0.21
+	if y >= top && y <= bottom && math.Abs(x-0.5) <= halfWidth {
+		return true
+	}
+	const centre, inner, outer = 0.37, 0.085, 0.155
+	r := math.Hypot(x-0.5, math.Min(0, y-centre)) // straight below the centre
+	return y < top && r >= inner && r <= outer
 }
 
 // The mark, the same brush-stroke tick as the sign-in page: a short
@@ -135,6 +152,10 @@ var icoSizes = []int{16, 20, 24, 32, 48}
 func ICO(kind Kind) []byte {
 	return ico(func(size int) *image.NRGBA { return Render(kind, size) })
 }
+
+// IconImage returns the icon at one size as Windows' CreateIconFromResourceEx
+// takes it: the image inside an .ico.
+func IconImage(kind Kind, size int) []byte { return dib(Render(kind, size)) }
 
 // ico builds an .ico from render, at each of icoSizes.
 func ico(render func(size int) *image.NRGBA) []byte {

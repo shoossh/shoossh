@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/shoossh/shoossh/internal/agent"
+	"golang.org/x/crypto/ssh"
 )
 
 // askpassPaths are where distributions install an ssh-askpass, tried when
@@ -32,21 +33,22 @@ var zenityPaths = []string{"/usr/bin/zenity", "/usr/local/bin/zenity"}
 // askUser asks with a pop-up: zenity, with names in bold, if it's
 // installed and SSH_ASKPASS doesn't name a program; otherwise ssh-askpass,
 // in plain text. It returns an error only when it couldn't ask.
-func askUser(title string, m message, timeout time.Duration, choices askChoices) (agent.Answer, error) {
+func askUser(r agent.SignRequest, names func(ssh.PublicKey) string, timeout time.Duration) (agent.Answer, error) {
 	if os.Getenv("DISPLAY") == "" && os.Getenv("WAYLAND_DISPLAY") == "" {
 		return agent.NotShown, errors.New("no desktop to show a pop-up on (DISPLAY isn't set)")
 	}
+	m, choices := confirmText(r, names), askChoicesFor(r)
 	if os.Getenv("SSH_ASKPASS") == "" {
 		for _, p := range zenityPaths {
 			if fileExists(p) {
-				if answer, err := askZenity(p, title, m, timeout, choices); err == nil {
+				if answer, err := askZenity(p, confirmTitle, m, timeout, choices); err == nil {
 					return answer, nil
 				}
 				break // it couldn't show the question: try ssh-askpass
 			}
 		}
 	}
-	return askAskpass(title, m.plain(), timeout)
+	return askAskpass(confirmTitle, m.plain(), timeout)
 }
 
 // zenityArgs asks a Yes/No question, No by default so a stray Enter

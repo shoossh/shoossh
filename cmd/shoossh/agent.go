@@ -99,6 +99,7 @@ func runAgent(ctx context.Context, g *globalFlags, o agentOptions, logger *log.L
 	priv := &privilege{}
 	r := &agent.Renewer{Agent: a, Margin: o.margin}         // the rest is set below
 	keepConfirmMode(ctx, g, a, floor, priv, logger, r.Kick) // before listening
+	serveLock(g, a, logger)                                 // before listening
 	a.SetSignLog(signLogger(logger))
 	a.SetBindLog(bindLogger(logger))
 	a.SetAlwaysHosts(hostsFile(g.hostsPath()))

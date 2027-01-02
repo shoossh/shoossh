@@ -40,6 +40,15 @@ func TestLayoutMessage(t *testing.T) {
 		t.Errorf("height = %d, want 30", h)
 	}
 
+	// Words of one font on a line join, with the spaces between them.
+	b.Reset()
+	for _, p := range joinWords(got, measure) {
+		b.WriteString("[" + p.text + "]" + strconv.Itoa(int(p.x)))
+	}
+	if want := "[Log in as]0[root]10[on]19[web1]22[.]30[Allow it?]0"; b.String() != want {
+		t.Errorf("joined: %s, want %s", b.String(), want)
+	}
+
 	// Narrow: words wrap at spaces, never inside "web1." .
 	got, _ = layoutMessage(m, 12, 10, measure)
 	for i, p := range got {

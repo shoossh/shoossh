@@ -32,8 +32,9 @@ From then on, the tray signs you in by itself each time it starts. On Windows it
 | Blue swoosh | Working on it: starting, or a renewal failed but the pass is still valid and it's retrying |
 | Orange **!** | Needs you: sign in again, or renewal keeps failing and the pass has expired |
 | Grey swoosh | Not running, or signed out |
+| Dark grey padlock | Locked by you: every SSH login and sudo request is refused |
 
-Hover over the icon for a summary. Right-click it, or click it on Linux, for the menu.
+Hover over the icon for a summary: the state, how long the pass is valid, privileged access if it's on, and who you're signed in as. Right-click it, or click it on Linux, for the menu.
 
 ## The menu
 
@@ -44,17 +45,19 @@ The top of the menu shows the state, each line with a coloured dot:
 - **Privileged access on until 2:15 pm (1:23 remaining)**, with an orange dot, only while you've switched privileged access on (see below).
 - A line saying what's happening, such as *Signing in: finish in your browser*, or what went wrong.
 
-Below that:
+Below that, in two groups: what you do with shoossh, then, from **About** down, shoossh itself:
 
 | Item | What it does |
 |---|---|
 | **Sign in…** / **Sign in again…** | Signs you in, through Windows if it can, or else on Microsoft's sign-in page in your browser. Use it after signing out, or when the icon is orange. If nothing is set up yet, it opens Settings first |
 | **Sign out** | Forgets your sign-in straight away. New SSH logins stop working until you sign in again. Sessions already open stay open |
-| **Settings…** | Opens Settings (see below) |
+| **Lock** / **Unlock** | Refuses every request until you unlock (see [Locking shoossh](#locking-shoossh)) |
 | **Renew now** | Gets a fresh pass now, rather than waiting. Useful after an administrator changes your roles |
 | **Privileged access** | Only shown if you're allowed privileged access (see below) |
 | **Added keys (2)** | Only shown when you've added other keys with `ssh-add` (see below). Choosing a key removes it from shoossh; **Remove all** removes them all. Your shoossh pass stays |
 | **Allowed hosts (1)** | Only shown while you've allowed a host for a while in the pop-up (see below), such as *Logins to web1, until 6:30 pm (7:59 remaining)*. Choosing one makes shoossh ask again for that host; **Forget all** does so for every host |
+| **About** | Shows the shoossh version, and where the program, your settings and the log are |
+| **Settings…** | Opens Settings (see below) |
 | **Open log** | Opens the tray's log, `tray.log`, which says what it did and why |
 | **Quit** | Stops the tray. SSH logins with shoossh stop working until it starts again |
 
@@ -105,7 +108,7 @@ It has two tabs. It opens on **Directory** until shoossh is set up, and on **Gen
 - **Directory (tenant) ID**, **Application (client) ID**, **API scope:** where to sign in. Leave a box empty to use the value shown in grey, which comes from the installer or the environment.
 - **Import** and **Export:** read or write a setup file (see below).
 
-Values your organisation sets are read-only. **Save** keeps your changes. **Save and sign in** also signs you in. If something isn't valid, it says what in red, under that box, and nothing is saved. At the bottom are the shoossh version and where your settings are kept.
+Values your organisation sets are read-only. **Save** keeps your changes. **Save and sign in** also signs you in. If something isn't valid, it says what in red, under that box, and nothing is saved.
 
 **Setting up another computer:** on the **Directory** tab, choose **Export…** (**Export** on Linux) to save these settings as a small file, `shoossh.json`. Copy it to the other computer, and choose **Import…** on the same tab there. You sign in on the other computer, and it makes its own key.
 
@@ -113,11 +116,11 @@ Values your organisation sets are read-only. **Save** keeps your changes. **Save
 
 shoossh can show a pop-up before it signs a login:
 
-> **shoossh: allow this SSH login?**
-> Log in as root on web1 (SHA256:…).
-> Allow it?
+> **Allow this SSH login?**
+> Account: **root**
+> Server: **web1**, SHA256:…
 
-Choose **Yes** to let it go ahead, or **No** to refuse. **No** is the default button, and the answer after 30 seconds.
+Choose **Yes** to let it go ahead, or **No** to refuse. **No** is the default button, and the answer after 30 seconds. On Windows, the pop-up counts the seconds down, and shows a warning sign for a forwarded request or anything else to be careful of. From the keyboard, press Alt+Y for **Yes**, or Escape for **No**.
 
 When it asks depends on **Ask before each SSH login** in Settings:
 
@@ -130,14 +133,14 @@ When it asks depends on **Ask before each SSH login** in Settings:
 
 ### Allowing a host for a while
 
-When shoossh can prove which server a login is for, the pop-up also offers **Yes, for 1 hour** and **Yes, for 8 hours**. Either lets the login go ahead and stops asking about logins to that server for that long:
+When shoossh can prove which server a login is for, the pop-up can also stop asking about logins to that server for 1 hour or 8 hours. On Windows, tick **Don't ask again for this server**, choose how long, then choose **Yes**. On Linux with `zenity`, choose **Yes, for 1 hour** or **Yes, for 8 hours**.
 
 - **Proved by session binding.** OpenSSH 8.9 and later tell shoossh which server each connection is for, signed by that server's host key; shoossh checks that the login is for that same connection. For PuTTY, WinSCP and older ssh, the pop-up offers only Yes and No.
 - **Per server, and per path.** A server is known by its host key. Allowing logins to web1 straight from your computer covers only those, and allowing them through jump1 covers only logins through jump1.
 - **Privileged logins need their own.** Allowing an ordinary login covers only ordinary ones; allowing a privileged login, such as root, covers both. With **Privileged requests** set to always ask, the pop-up for privileged logins offers only Yes and No.
 - **Only for your shoossh pass.** Keys added with `ssh-add` get Yes and No.
 
-sudo pop-ups offer the same two buttons, for sudo from that host.
+sudo pop-ups offer the same, for sudo from that host.
 
 The tray's **Allowed hosts** menu lists what you've allowed, and choosing one forgets it. So do `shoossh hosts` and `shoossh hosts forget <fingerprint>`. Signing out, quitting the tray or restarting the agent forgets them all.
 
@@ -177,9 +180,21 @@ It switches itself off when the time is up, when you sign out, or if your organi
 | Always ask | pop-up for each | pop-up for each |
 | Refuse them | refused | refused |
 
-Requests from servers ask even while it's switched on. So do any that **Ask before each SSH login** covers, such as logins from PuTTY. **Yes, for 1 hour** in the pop-up stops it asking for that server.
+Requests from servers ask even while it's switched on. So do any that **Ask before each SSH login** covers, such as logins from PuTTY. Allowing the server for a while in the pop-up stops it asking for that server.
 
 With **Refuse them**, the Privileged access menu item is hidden, and `sudo` asks for your password. Ordinary logins follow **Ask before each SSH login**.
+
+## Locking shoossh
+
+Choose **Lock** in the menu to stop shoossh answering. Until you choose **Unlock**:
+
+- it offers no keys or certificates, and refuses every SSH login and sudo request, including those forwarded from servers;
+- keys you added with `ssh-add` are held back too;
+- `shoossh token` and `shoossh ssh-cert` are refused.
+
+You stay signed in, and SSH sessions already open stay open. It stays locked when you quit the tray or restart the computer. The log records each refused request.
+
+`shoossh lock` and `shoossh unlock` do the same from a terminal. shoossh also holds back by itself [while your screen is locked](client_installation.md#while-the-computer-is-locked).
 
 ## Your sign-in and your key
 
@@ -197,6 +212,7 @@ With **Refuse them**, the Privileged access menu item is hidden, and `sudo` asks
 | *Sign in… (set up first)* | Open **Settings…** and fill in the three values |
 | Blue icon, *Renewal failed, retrying at …* | Usually a network problem; it retries by itself. Your pass still works until the time shown |
 | Grey icon, *The shoossh agent isn't running* | The tray restarts it by itself. If it stays grey, **Open log** to see why |
+| Padlock icon, and every login refused | You locked shoossh. Choose **Unlock** |
 | Login refused although the icon is green | The server hasn't granted you that account, or it needs privileged access and you refused the pop-up, lack the role, or have **Privileged requests** set to refuse. The server's administrator can see why in its log |
 | The icon disappeared, or the tray asked you to sign in out of the blue | The tray stopped and was started again. **Open log**: the report of why it stopped is just before *the tray stopped unexpectedly*. Send that part to whoever looks after shoossh |
 | A pop-up you didn't expect | Choose **No**. If it says the request was forwarded, tell your administrator |

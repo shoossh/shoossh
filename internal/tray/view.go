@@ -6,6 +6,7 @@ package tray
 import (
 	"fmt"
 	"time"
+	"unicode/utf16"
 
 	"github.com/shoossh/shoossh/internal/agent"
 )
@@ -23,9 +24,11 @@ const (
 	KindAttention
 	// KindStopped: no agent is running.
 	KindStopped
+	// KindLocked: the user locked the agent.
+	KindLocked
 )
 
-var kindNames = [...]string{"ok", "busy", "attention", "stopped"}
+var kindNames = [...]string{"ok", "busy", "attention", "stopped", "locked"}
 
 func (k Kind) String() string { return kindNames[k] }
 
@@ -42,6 +45,10 @@ type View struct {
 	// is DotBad, a reminder that logins can reach privileged accounts.
 	Privileged string
 	Tooltip    string // shown on hover
+	// brief is the tooltip's wording of Headline and Detail, where they're
+	// long, account who is signed in, and privileged the tooltip's wording
+	// of Privileged.
+	brief, account, privileged string
 	// HeadlineBold draws the headline in bold, where the menu can (only
 	// on Windows): for something the user must do now.
 	HeadlineBold bool
@@ -54,8 +61,8 @@ type View struct {
 	SignedOut bool
 }
 
-// maxTooltip is Windows' limit on a notification-area tooltip, less one for
-// the terminating NUL.
+// maxTooltip is Windows' limit on a notification-area tooltip, in UTF-16
+// units, less one for the terminating NUL.
 const maxTooltip = 127
 
 // Describe turns the agent's status into what the tray shows. running says
@@ -77,10 +84,13 @@ func Describe(st *agent.Status, running bool, now time.Time) View {
 			Detail: "Choose Sign in to carry on", SignInNeeded: true}
 	case st.State == agent.StateOK && st.CertExpires.After(now):
 		v = View{Kind: KindOK, Headline: signedIn(st), HeadlineDot: DotGood, DetailDot: DotGood, SignedIn: true,
-			Detail: fmt.Sprintf("Certificate valid until %s, renews at %s", clock(st.CertExpires), clock(st.NextAttempt))}
+			Detail: fmt.Sprintf("Certificate valid until %s, renews at %s", clock(st.CertExpires), clock(st.NextAttempt)),
+			brief:  "Signed in, certificate until " + clock(st.CertExpires), account: st.Identity}
 	case st.State == agent.StateRetrying && st.CertExpires.After(now):
 		v = View{Kind: KindBusy, Headline: signedIn(st), HeadlineDot: DotGood, DetailDot: DotBusy, SignedIn: true,
-			Detail: fmt.Sprintf("Renewal failed, retrying at %s; certificate valid until %s", clock(st.NextAttempt), clock(st.CertExpires))}
+			Detail:  fmt.Sprintf("Renewal failed, retrying at %s; certificate valid until %s", clock(st.NextAttempt), clock(st.CertExpires)),
+			brief:   "Renewal failed, certificate until " + clock(st.CertExpires),
+			account: st.Identity}
 	case st.State == agent.StateRetrying:
 		v = View{Kind: KindAttention, Headline: "No certificate", HeadlineDot: DotBad,
 			Detail: fmt.Sprintf("Renewal failed, retrying at %s", clock(st.NextAttempt))}
@@ -90,6 +100,7 @@ func Describe(st *agent.Status, running bool, now time.Time) View {
 	if running && st != nil && v.SignedIn && st.PrivilegedUntil.After(now) {
 		v.Privileged = "Privileged access on until " + clock(st.PrivilegedUntil) +
 			" (" + Remaining(st.PrivilegedUntil.Sub(now)) + " remaining)"
+		v.privileged = "Privileged access until " + clock(st.PrivilegedUntil)
 	}
 	v.setTooltip()
 	return v
@@ -105,6 +116,7 @@ func (v View) SigningIn(until time.Time) View {
 	v.Kind = KindAttention
 	v.Headline, v.HeadlineDot, v.HeadlineBold = "Finish signing in in your browser", DotBad, true
 	v.Detail, v.DetailDot = "Waiting for you there until "+Clock(until), DotOff
+	v.brief, v.account = "", ""
 	v.setTooltip()
 	return v
 }
@@ -115,15 +127,33 @@ func (v View) SigningInSilently() View {
 	v.Kind = KindBusy
 	v.Headline, v.HeadlineDot = "Signing in", DotBusy
 	v.Detail, v.DetailDot = "Using your Windows sign-in", DotOff
+	v.brief, v.account = "", ""
 	v.setTooltip()
 	return v
 }
 
+// Locked is v while the user has locked the agent. The second line keeps
+// what the first said, such as who is signed in.
+func (v View) Locked() View {
+	v.Kind = KindLocked
+	v.Detail, v.DetailDot = v.Headline, v.HeadlineDot
+	v.Headline, v.HeadlineDot, v.HeadlineBold = "Locked: refusing SSH logins and sudo", DotOff, true
+	v.brief = v.Headline
+	v.setTooltip()
+	return v
+}
+
+// setTooltip writes the tooltip from the most important line to the least:
+// the account is last, so a long one is what the limit cuts.
 func (v *View) setTooltip() {
-	tip := "shoossh: " + v.Headline + "\n" + v.Detail
-	if v.Privileged != "" {
-		// First, so the tooltip's limit never cuts it off.
-		tip = "shoossh: " + v.Privileged + "\n" + v.Headline + "\n" + v.Detail
+	tip := "shoossh: " + v.brief
+	if v.brief == "" {
+		tip = "shoossh: " + v.Headline + "\n" + v.Detail
+	}
+	for _, line := range []string{v.privileged, v.account} {
+		if line != "" {
+			tip += "\n" + line
+		}
 	}
 	v.Tooltip = truncate(tip, maxTooltip)
 }
@@ -149,16 +179,18 @@ func signedIn(st *agent.Status) string {
 	return "Signed in as " + st.Identity
 }
 
-// truncate shortens s to at most n bytes, on a rune boundary, with an
-// ellipsis.
+// truncate shortens s to at most n UTF-16 units, as Windows counts, with
+// an ellipsis.
 func truncate(s string, n int) string {
-	if len(s) <= n {
+	units, cut := 0, 0
+	for i, r := range s {
+		if units <= n-1 {
+			cut = i // what comes before i leaves room for the ellipsis
+		}
+		units += utf16.RuneLen(r)
+	}
+	if units <= n {
 		return s
 	}
-	const ellipsis = "…"
-	cut := n - len(ellipsis)
-	for cut > 0 && (s[cut]&0xC0) == 0x80 { // don't split a UTF-8 sequence
-		cut--
-	}
-	return s[:cut] + ellipsis
+	return s[:cut] + "…"
 }

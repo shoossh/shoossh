@@ -12,7 +12,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
 	"path/filepath"
 	"strconv"
 	"sync"
@@ -124,29 +123,6 @@ type settingsView struct {
 	Saved    string
 	Problems []string
 	Done     bool
-	About    []aboutLine
-}
-
-type aboutLine struct{ Label, Value string }
-
-// about is the page's About box: what's installed and where its files are.
-func (p *settingsPage) about() []aboutLine {
-	b := currentBuild()
-	lines := []aboutLine{{"Version", b.Version}}
-	if b.Commit != "" {
-		lines = append(lines, aboutLine{"Commit", b.Commit})
-	}
-	if b.Built != "" {
-		lines = append(lines, aboutLine{"Built from", b.Built})
-	}
-	lines = append(lines, aboutLine{"Go", b.Go + ", " + b.Platform})
-	if exe, err := os.Executable(); err == nil {
-		lines = append(lines, aboutLine{"Program", exe})
-	}
-	lines = append(lines,
-		aboutLine{"Settings", filepath.Join(p.t.g.dir, settings.FileName)},
-		aboutLine{"Log", p.t.g.trayLogPath()})
-	return lines
 }
 
 func (p *settingsPage) serve(w http.ResponseWriter, r *http.Request, host, path string) {
@@ -171,7 +147,7 @@ func (p *settingsPage) serve(w http.ResponseWriter, r *http.Request, host, path 
 	p.mu.Unlock()
 
 	user, _ := settings.ReadUser(p.t.g.dir)
-	view := settingsView{Action: path, About: p.about(), Favicon: template.URL(faviconURI())}
+	view := settingsView{Action: path, Favicon: template.URL(faviconURI())}
 	errs := map[string]string{}
 	switch r.Method {
 	case http.MethodGet:

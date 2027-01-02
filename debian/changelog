@@ -1,3 +1,20 @@
+shoossh (0.6.0) unstable; urgency=medium
+
+  * Lock and Unlock in the tray's menu, and 'shoossh lock' and 'shoossh
+    unlock': while locked, shoossh offers no keys or certificates and
+    refuses every SSH login, sudo request and access token. It stays locked
+    across restarts.
+  * The pop-up on Windows is easier to read: the account, server and where
+    the request comes from are on lines of their own, warnings stand out,
+    and the seconds left are counted down. A tick box and a list replace the
+    buttons for allowing a server for a while. A letter typed alone no
+    longer answers it: press Alt+Y for Yes.
+  * The tray's hover text is shorter, so it fits what Windows shows.
+  * About in the tray's menu shows the version and where the files are, in
+    place of Settings. Settings is now below it.
+
+ -- David Cureton <david.cureton@dcureton.com>  Sat, 02 Jan 2027 18:55:25 +1100
+
 shoossh (0.5.7) unstable; urgency=medium
 
   * shoossh-verifier sets sshd up when it's installed or upgraded, without
