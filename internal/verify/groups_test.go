@@ -74,7 +74,7 @@ func TestGroupGrants(t *testing.T) {
 // The example the package installs turns nothing on as it is, and is valid
 // with every setting uncommented, so what its comments say exists.
 func TestExampleConfig(t *testing.T) {
-	b, err := os.ReadFile("../../debian/verifier.conf")
+	b, err := os.ReadFile("../../packaging/linux/verifier.conf")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,8 +1,8 @@
 debian/.build/root/usr/bin/shoossh usr/bin/
 # Starts the tray when someone logs in to a Linux desktop. TryExec skips
 # it once the program is removed, as the conffile itself stays.
-debian/shoossh-tray.desktop etc/xdg/autostart/
+packaging/linux/shoossh-tray.desktop etc/xdg/autostart/
 # The applications list's entry. The icon is the tray's green one
 # (tray.PNG(tray.KindOK, 256)).
-debian/shoossh.desktop usr/share/applications/
-debian/icons/shoossh.png usr/share/icons/hicolor/256x256/apps/
+packaging/linux/shoossh.desktop usr/share/applications/
+packaging/linux/shoossh.png usr/share/icons/hicolor/256x256/apps/

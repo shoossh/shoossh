@@ -1,4 +1,5 @@
 debian/.build/root/usr/bin/shoossh-verifier usr/bin/
-debian/sudoers.d/shoossh etc/sudoers.d/
-debian/identities.conf etc/shoossh/authorized_identities.d/
-debian/verifier.conf usr/share/shoossh-verifier/
+packaging/linux/sudoers.d/shoossh etc/sudoers.d/
+packaging/linux/identities.conf etc/shoossh/authorized_identities.d/
+packaging/linux/verifier.conf usr/share/shoossh-verifier/
+packaging/linux/logrotate.d/shoossh-verifier etc/logrotate.d/

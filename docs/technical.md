@@ -376,10 +376,10 @@ log      /var/log/shoossh.log
 cache    /var/cache/shoossh
 ```
 
-For users' own `authorized_identities` files, install the sudo rule from `debian/sudoers.d/shoossh`, with the path you installed the program to:
+For users' own `authorized_identities` files, install the sudo rule from `packaging/linux/sudoers.d/shoossh`, with the path you installed the program to:
 
 ```
-sed 's,/usr/bin/,/usr/local/bin/,' debian/sudoers.d/shoossh > shoossh.sudoers
+sed 's,/usr/bin/,/usr/local/bin/,' packaging/linux/sudoers.d/shoossh > shoossh.sudoers
 visudo -cf shoossh.sudoers
 sudo install -o root -g root -m 440 shoossh.sudoers /etc/sudoers.d/shoossh
 ```

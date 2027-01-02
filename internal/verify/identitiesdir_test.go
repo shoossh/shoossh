@@ -152,7 +152,7 @@ func TestDropInGrant(t *testing.T) {
 // The example drop-in the package installs must hold no grants as
 // shipped, and its example lines must parse once uncommented.
 func TestShippedExample(t *testing.T) {
-	data, err := os.ReadFile("../../debian/identities.conf")
+	data, err := os.ReadFile("../../packaging/linux/identities.conf")
 	if err != nil {
 		t.Fatal(err)
 	}
