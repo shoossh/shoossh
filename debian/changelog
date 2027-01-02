@@ -1,3 +1,12 @@
+shoossh (0.5.6) unstable; urgency=medium
+
+  * shoossh-verifier no longer turns authorized_keys off, or asks about it:
+    that's for the server's administrator, in sshd's own configuration.
+    Where an earlier version turned it off, upgrading turns it back on: set
+    AuthorizedKeysFile none in a file of your own first to keep it off.
+
+ -- David Cureton <david.cureton@dcureton.com>  Sat, 02 Jan 2027 18:24:57 +1100
+
 shoossh (0.5.5) unstable; urgency=medium
 
   * Remove the login banner shown when authorized_keys is turned off, and

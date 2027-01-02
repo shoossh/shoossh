@@ -132,9 +132,6 @@ configure_sshd() {
 		fi
 	fi
 
-	db_get shoossh-verifier/authorized_keys
-	keys=$RET
-
 	# %C gives the log each login's address. sshd before OpenSSH 9.4 (Debian
 	# 12, Ubuntu 22.04) doesn't know it, and then fails every login that
 	# offers a key, which 'sshd -t' doesn't notice.
@@ -147,13 +144,7 @@ configure_sshd() {
 	mkdir -p "$SSHD_DIR"
 	{
 		echo "$MARKER: run 'dpkg-reconfigure shoossh-verifier' to change."
-		if [ "$keys" = false ]; then
-			echo "# sshd asks shoossh about SSH certificates, and keys in authorized_keys"
-			echo "# are not used, so shoossh is the only way to log in with a key."
-			echo "AuthorizedKeysFile none"
-		else
-			echo "# sshd asks shoossh about SSH certificates; keys in authorized_keys keep working."
-		fi
+		echo "# sshd asks shoossh about SSH certificates."
 		cat <<EOF
 AuthorizedKeysCommand $VERIFIER verify $connection%u %k %t
 AuthorizedKeysCommandUser shoossh
@@ -170,18 +161,6 @@ EOF
 		return
 	fi
 	reload_sshd
-
-	# sshd uses the first AuthorizedKeysFile it reads, so one read before
-	# this drop-in still wins: say so rather than claim keys are off.
-	if [ "$keys" = false ]; then
-		files=$(/usr/sbin/sshd -T 2>/dev/null | awk '$1 == "authorizedkeysfile" { $1 = ""; sub(/^ /, ""); print }')
-		if [ -n "$files" ] && [ "$files" != none ]; then
-			db_subst shoossh-verifier/authorized_keys_still_on files "$files"
-			db_input high shoossh-verifier/authorized_keys_still_on || true
-			db_go || true
-			echo "shoossh-verifier: authorized_keys is still on: sshd reads $files" >&2
-		fi
-	fi
 }
 
 # log_warning TEXT: to the terminal (and apt's log), and shoossh's log.

@@ -68,34 +68,6 @@ Description: Configure sshd to use the shoossh verifier?
  .
  Choose no to set AuthorizedKeysCommand yourself.
 
-Template: shoossh-verifier/authorized_keys
-Type: boolean
-Default: true
-Description: Keep accepting keys in users' authorized_keys files?
- sshd checks ~/.ssh/authorized_keys before it asks shoossh, so a key
- listed there logs in without Entra, without this host's shoossh grants
- and roles, and without an entry in shoossh's log. While these keys work,
- shoossh isn't the only way in.
- .
- Choose no to make shoossh the only way to log in with a key: this sets
- AuthorizedKeysFile none, for root too. People whose key was listed there
- then see only "Permission denied", so tell them first.
- .
- Check first that shoossh logins work, or you may lock yourself out of
- this host.
- Passwords and other login methods are not changed.
-
-Template: shoossh-verifier/authorized_keys_still_on
-Type: note
-Description: authorized_keys is still on
- sshd was asked to stop reading authorized_keys files, but its
- configuration still reads: ${files}
- .
- sshd uses the first value it finds, so an AuthorizedKeysFile line read
- before /etc/ssh/sshd_config.d/shoossh.conf wins, such as one in a file
- that sorts earlier in /etc/ssh/sshd_config.d. Remove that line, or set
- it to none there. Match blocks can also set it for some users.
-
 Template: shoossh-verifier/invalid
 Type: error
 Description: Invalid answer

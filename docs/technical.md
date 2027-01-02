@@ -31,7 +31,7 @@ Both are one command-line program, `shoossh`.
 Known gaps:
 
 - **Entra doesn't bind the refresh token to the key.** A stolen refresh token can mint tokens for another key. Keeping it only in the agent's memory means there's no file to copy, but malware running as you can still ask the agent for access tokens. See [step 3](#3-get-and-renew-the-api-access-token).
-- **`authorized_keys` still works alongside shoossh.** `sshd` checks `~/.ssh/authorized_keys` before it asks the verifier, so a key there logs in without shoossh's grants, roles or log. To make shoossh the only way in, set `AuthorizedKeysFile none`: the `shoossh-verifier` package offers to (see [step 4](#trying-it-the-shoossh-sign-in-tool)), but by default leaves `authorized_keys` on.
+- **`authorized_keys` still works alongside shoossh.** `sshd` checks `~/.ssh/authorized_keys` before it asks the verifier, so a key there logs in without shoossh's grants, roles or log. To make shoossh the only way in, set `AuthorizedKeysFile none` in `sshd`'s configuration (see [the server guide](server_installation.md#4-turn-off-authorized_keys-optional)). shoossh leaves that to the administrator.
 - **Packaging:** Debian packages for the verifier (see [step 4](#trying-it-the-shoossh-sign-in-tool)), and an unsigned Windows MSI. Nothing yet for other Linux distributions, and no code signing. No licence has been chosen yet.
 
 ## Flow
@@ -317,13 +317,13 @@ sudo apt install ../shoossh-verifier_<version>_amd64.deb
 
 **From before 0.5.0,** when both were in `/usr/bin/shoossh`: the packages update the `sshd` and `sudo` settings they manage. `shoossh verify` and `shoossh pam-auth` still work, by running the `shoossh-verifier` beside them, so settings you wrote yourself keep working while `shoossh` stays installed. The package names any it finds, in `/var/log/shoossh.log` too, but doesn't change them. Once they name `shoossh-verifier`, you can remove `shoossh` from a server that nobody signs in from: `sudo apt remove shoossh`.
 
-It installs without asking anything, and changes nothing until it is configured. `dpkg-reconfigure shoossh-verifier` asks about the host: the Entra tenant ID, the shoossh application (client) ID, the API's audiences (by default `api://<app-id>` and the ID itself, from the application ID), any required app roles, the role that relaxes the UPN check, the login group, the role privileged accounts need, and whether to keep accepting keys in `authorized_keys`. It doesn't ask who may log in: that's up to each account's `~/.shoossh/authorized_identities`, or `allow` lines you add in `/etc/shoossh/authorized_identities.d/` (see below). It checks each answer and asks again if one is invalid. Then it:
+It installs without asking anything, and changes nothing until it is configured. `dpkg-reconfigure shoossh-verifier` asks about the host: the Entra tenant ID, the shoossh application (client) ID, the API's audiences (by default `api://<app-id>` and the ID itself, from the application ID), any required app roles, the role that relaxes the UPN check, the login group, the role privileged accounts need, and whether to configure `sshd`. It doesn't ask who may log in: that's up to each account's `~/.shoossh/authorized_identities`, or `allow` lines you add in `/etc/shoossh/authorized_identities.d/` (see below). It checks each answer and asks again if one is invalid. Then it:
 
 - creates the `shoossh` system user, the `shoossh-users` group, `/var/cache/shoossh` and `/var/log/shoossh.log` (rotated weekly);
 - installs `/etc/sudoers.d/shoossh`, which lets the verifier run its `read-identities` command as root, for users' `authorized_identities` files (see below);
 - writes `/etc/shoossh/verifier.conf`, in place of the example the package puts there, which explains every setting and turns nothing on, checked with `shoossh-verifier verify --check-config` first. If the check fails, it leaves the file as it was and says which line to fix. If you edit the file by hand, your changes are kept: a later upgrade asks before replacing them, and reconfiguring starts from what's in the file;
 - adds `/etc/ssh/sshd_config.d/shoossh.conf` (the `AuthorizedKeysCommand`, and `PermitUserEnvironment` for the `SHOOSSH_*` variables) and reloads `sshd`, if you agree. It doesn't add it if `sshd` already has another `AuthorizedKeysCommand`, because `sshd` uses only the first one and this would silently replace it. It removes it again if `sshd -t` rejects the result. Removing the package takes it out.
-- if you choose not to keep `authorized_keys`, adds `AuthorizedKeysFile none` to that file, for every account including root, so shoossh is the only way to log in with a key. `sshd` checks `authorized_keys` before it asks shoossh, so while it's on, a key there gets in without Entra, grants, roles or a log entry. `sshd` can't say why it refuses such a key: people see only *Permission denied*. `sshd` uses the first `AuthorizedKeysFile` it reads, so the package checks with `sshd -T` afterwards and says so if another setting still wins. Passwords and other login methods aren't changed. Test shoossh logins first, and keep a session open meanwhile, so you don't lock yourself out.
+- leaves `authorized_keys` alone: turning it off is the administrator's job (see [the server guide](server_installation.md#4-turn-off-authorized_keys-optional)).
 
 Run `sudo dpkg-reconfigure shoossh-verifier` to change the answers. To set up many hosts without questions, preseed the answers before installing:
 
@@ -334,7 +334,6 @@ shoossh-verifier shoossh-verifier/audiences string api://shoossh-ssh <api-applic
 shoossh-verifier shoossh-verifier/tid_oid_match_only boolean false
 shoossh-verifier shoossh-verifier/login_groups string shoossh-users
 shoossh-verifier shoossh-verifier/configure_sshd boolean true
-shoossh-verifier shoossh-verifier/authorized_keys boolean false
 ```
 
 ```

@@ -45,7 +45,6 @@ It asks about the server:
 | Let holders of access.tid_oid_match_only skip the UPN check? | **Yes** lets people holding that app role in on their tenant ID and object ID alone, for people who've been renamed, until their grants are updated. Default no |
 | Only allow logins to accounts in this group | for example `shoossh-users`, so each account is opted in. Optional |
 | Configure sshd to use the shoossh verifier? | **Yes** |
-| Keep accepting keys in authorized_keys? | **Yes** for now; see step 4 |
 
 It then:
 
@@ -73,7 +72,6 @@ shoossh-verifier shoossh-verifier/audiences string api://<application-id> <appli
 shoossh-verifier shoossh-verifier/login_groups string shoossh-users
 shoossh-verifier shoossh-verifier/tid_oid_match_only boolean false
 shoossh-verifier shoossh-verifier/configure_sshd boolean true
-shoossh-verifier shoossh-verifier/authorized_keys boolean true
 ```
 
 ```
@@ -151,13 +149,22 @@ Grants take effect at the next login; nothing needs restarting.
 
 ## 4. Turn off `authorized_keys` (optional)
 
-`sshd` checks `~/.ssh/authorized_keys` before it asks shoossh. While that's on, a key listed there logs in without Entra, without your grants and roles, and without a record in shoossh's log. To make shoossh the only way to log in with a key:
+`sshd` checks `~/.ssh/authorized_keys` before it asks shoossh. While that's on, a key listed there logs in without Entra, without your grants and roles, and without a record in shoossh's log. shoossh leaves that setting to you.
+
+To make shoossh the only way to log in with a key, turn it off in `sshd`'s own configuration, by hand or with your configuration tool, for example in `/etc/ssh/sshd_config.d/10-authorized-keys.conf`:
 
 ```
-sudo dpkg-reconfigure shoossh-verifier
+AuthorizedKeysFile none
 ```
 
-Answer **No** to *Keep accepting keys in users' authorized_keys files?*. This turns `authorized_keys` off for every account, root included. People who still try a key see only *Permission denied*, so tell them first.
+Then check and reload `sshd`. The last command should print `authorizedkeysfile none`:
+
+```
+sudo sshd -t && sudo systemctl reload ssh
+sudo sshd -T | grep -i authorizedkeysfile
+```
+
+This applies to every account, root included. People who still try a key see only *Permission denied*, so tell them first.
 
 **Make sure your own shoossh login works first,** and keep a session open while you change this, so you can't lock yourself out. Passwords and other login methods aren't changed.
 

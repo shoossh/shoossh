@@ -74,7 +74,7 @@ flowchart TD
 
 Notes:
 
-- **SSH's own `authorized_keys` files come first.** sshd checks every file its `AuthorizedKeysFile` setting lists, before it ever asks shoossh: each user's `~/.ssh/authorized_keys`, and any system-wide file, such as `/etc/ssh/authorized_keys/%u`, that the server adds. While any are on, a key listed in one logs in on sshd's say-so alone: shoossh isn't consulted, so none of its checks apply and nothing reaches its log. Answering **No** to keeping `authorized_keys` in `dpkg-reconfigure shoossh-verifier` sets `AuthorizedKeysFile none`, which turns off all of them, the system-wide ones included, for every account ([server installation, step 4](server_installation.md#4-turn-off-authorized_keys-optional)).
+- **SSH's own `authorized_keys` files come first.** sshd checks every file its `AuthorizedKeysFile` setting lists, before it ever asks shoossh: each user's `~/.ssh/authorized_keys`, and any system-wide file, such as `/etc/ssh/authorized_keys/%u`, that the server adds. While any are on, a key listed in one logs in on sshd's say-so alone: shoossh isn't consulted, so none of its checks apply and nothing reaches its log. Setting `AuthorizedKeysFile none` in `sshd`'s configuration turns off all of them, the system-wide ones included, for every account ([server installation, step 4](server_installation.md#4-turn-off-authorized_keys-optional)).
 - **A refusal by shoossh ends that key, not the login.** If the server still accepts passwords or other keys, the person can get in that way, and shoossh's checks don't apply to it. Turning `authorized_keys` off, and passwords in `sshd_config`, leaves shoossh as the only way in.
 - **Nothing on the server is looked up until the token has passed.** A certificate with a junk token never makes the server read home folders or ask the directory anything.
 
@@ -105,7 +105,7 @@ flowchart LR
 | Setting | Where | Applies to an SSH login | Default |
 |---|---|---|---|
 | `AllowUsers`, `PermitRootLogin` and the rest | `sshd_config` | before shoossh | sshd's |
-| `AuthorizedKeysFile`: `~/.ssh/authorized_keys` and any system-wide files | `sshd_config`; `dpkg-reconfigure shoossh-verifier` can set it to `none` | bypasses shoossh while on | on |
+| `AuthorizedKeysFile`: `~/.ssh/authorized_keys` and any system-wide files | `sshd_config`, set by the administrator | bypasses shoossh while on | on |
 | `tenant`, `audience`, `client`, `scope` | `verifier.conf` | token checks | `scope ssh.login` |
 | `allow` lines | `authorized_identities.d/*.conf` | grants | none |
 | `authorized_identities` | `verifier.conf` | grants from `~/.shoossh` | on |
