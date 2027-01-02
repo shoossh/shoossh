@@ -1,6 +1,6 @@
 # Installing shoossh on a Debian server
 
-This guide sets up a Debian or Ubuntu server to accept shoossh logins. The server runs a small verifier, which `sshd` asks about each login. The verifier checks the user's pass from Microsoft Entra ID and the server's grants. OpenSSH itself isn't replaced.
+This guide sets up a Debian or Ubuntu server to accept shoossh logins. The server runs a small verifier, which `sshd` asks about each login. The verifier checks the user's pass from Microsoft Entra ID and the server's grants.
 
 The steps:
 
@@ -21,15 +21,15 @@ Register shoossh in Microsoft Entra ID first, as described in [Registering shoos
 
 ## 2. Install the package
 
-Download `shoossh-verifier_<version>_<arch>.deb` from the [latest release](https://github.com/shoossh/shoossh/releases/latest), with `SHA256SUMS` to check them (`sha256sum -c SHA256SUMS --ignore-missing`). To build it yourself instead, run `dpkg-buildpackage -us -uc -b` in the source on a Debian machine with its build dependencies (`debhelper`, `config-package-dev` and `golang-1.26-go` from trixie-backports); it doesn't need root, and writes the packages to the folder above.
+Download `shoossh-verifier_<version>_<arch>.deb` from the [latest release](https://github.com/shoossh/shoossh/releases/latest), with `SHA256SUMS` to check them (`sha256sum -c SHA256SUMS --ignore-missing`). To build it yourself instead, run `dpkg-buildpackage -us -uc -b` in the source on a Debian machine with its build dependencies (`debhelper`, `config-package-dev` and `golang-1.26-go` from trixie-backports). The packages are written to the folder above.
 
-Copy it to the server and install it. The server doesn't need the `shoossh` package, which is the client:
+Copy it to the server and install it:
 
 ```
 sudo apt install ./shoossh-verifier_<version>_amd64.deb
 ```
 
-The install asks nothing, and leaves the server as it was: sshd is unchanged until shoossh is configured. To configure it, run:
+The install sets `sshd` up to ask shoossh about logins. shoossh accepts logins once it has your Entra IDs. To fill them in, run:
 
 ```
 sudo dpkg-reconfigure shoossh-verifier
@@ -44,14 +44,14 @@ It asks about the server:
 | API audiences | the default, `api://<application-id> <application-id>`, filled in from the application ID, accepts both v1 and v2 tokens. If you gave the API another Application ID URI, enter that instead, without `/ssh.login` |
 | Let holders of access.tid_oid_match_only skip the UPN check? | **Yes** lets people holding that app role in on their tenant ID and object ID alone, for people who've been renamed, until their grants are updated. Default no |
 | Only allow logins to accounts in this group | for example `shoossh-users`, so each account is opted in. Optional |
-| Configure sshd to use the shoossh verifier? | **Yes** |
+| Configure sshd to use the shoossh verifier? | **Yes**, the default. **No** is for setting `AuthorizedKeysCommand` yourself |
 
 It then:
 
 - creates the `shoossh` system user and the `shoossh-users` group;
-- writes `/etc/shoossh/verifier.conf`, after checking it. Until then that file is an example that explains every setting and turns nothing on (also in `/usr/share/shoossh-verifier/`);
+- writes `/etc/shoossh/verifier.conf`, after checking it. Until then that file is an example that explains every setting (also in `/usr/share/shoossh-verifier/`);
 - installs a sudo rule that lets the verifier read users' grant files as root, with a command that does only that;
-- adds `/etc/ssh/sshd_config.d/shoossh.conf` and reloads `sshd`, if you said yes. If `sshd` already has an `AuthorizedKeysCommand`, it leaves `sshd` alone and says so.
+- adds `/etc/ssh/sshd_config.d/shoossh.conf` and reloads `sshd`. If `sshd` already has an `AuthorizedKeysCommand`, it keeps that one and tells you.
 
 To change the answers later:
 
@@ -59,7 +59,7 @@ To change the answers later:
 sudo dpkg-reconfigure shoossh-verifier
 ```
 
-You can also edit `/etc/shoossh/verifier.conf` by hand. Your changes are kept, and `sudo shoossh-verifier verify --check-config` checks the file.
+You can also edit `/etc/shoossh/verifier.conf` by hand, instead of answering the questions: it takes effect at the next login. Your changes are kept, and `sudo shoossh-verifier verify --check-config` checks the file.
 
 ### Many servers
 
@@ -79,11 +79,11 @@ sudo debconf-set-selections answers.txt
 sudo DEBIAN_FRONTEND=noninteractive apt install ./shoossh-verifier_<version>_amd64.deb
 ```
 
-Keep `/etc/shoossh` and `verifier.conf` owned by root and not writable by anyone else (modes 755 and 644), including when a configuration tool writes them. Otherwise shoossh refuses every login and `sudo` approval. `shoossh-verifier verify --check-config` says if anything is wrong.
+Keep `/etc/shoossh` and `verifier.conf` owned by root and writable only by root (modes 755 and 644), including when a configuration tool writes them: shoossh requires this before it approves any login or `sudo` request. `shoossh-verifier verify --check-config` says if anything is wrong.
 
 ## 3. Grant access
 
-Nobody can log in until the server has a grant for them. A grant names one person, by their Entra identity, and the account they may use. Each person finds their identity with `shoossh status` on their own computer:
+Each person needs a grant on the server to log in. A grant names one person, by their Entra identity, and the account they may use. Each person finds their identity with `shoossh status` on their own computer:
 
 ```
 Identity:       <tenant-id>:<object-id> alice@example.com
@@ -91,7 +91,7 @@ Identity:       <tenant-id>:<object-id> alice@example.com
 
 There are two ways to grant access (see [Granting access](../README.md#granting-access)).
 
-**Server-wide**, by the administrator, or by a package or a configuration tool such as Ansible or Puppet. Add an `allow` line for each person and account to `/etc/shoossh/authorized_identities.d/identities.conf`, which the package installs with the format explained in its comments, or to a file of your own in that folder. Only `*.conf` files are read, and they hold only `allow` lines. A file must be owned by root and not writable by anyone else; otherwise it is skipped, and the log says why:
+**Server-wide**, by the administrator, or by a package or a configuration tool such as Ansible or Puppet. Add an `allow` line for each person and account to `/etc/shoossh/authorized_identities.d/identities.conf`, which the package installs with the format explained in its comments, or to a file of your own in that folder. Only `*.conf` files are read, and they hold only `allow` lines. A file must be owned by root and writable only by root; otherwise it is skipped, and the log says why:
 
 ```
 install -m 644 /dev/stdin /etc/shoossh/authorized_identities.d/ops-team.conf <<'EOF'
@@ -101,7 +101,7 @@ EOF
 shoossh-verifier verify --check-config
 ```
 
-Each tool can keep its own file, such as `ops-team.conf`, so none overwrites another's grants.
+Each tool can keep its own file, such as `ops-team.conf`.
 
 **Per account**, by the account's owner. Add the person's identity line to that account's `~/.shoossh/authorized_identities`. For root, as root:
 
@@ -110,7 +110,7 @@ install -d -m 700 /root/.shoossh
 echo '<tenant-id>:<object-id> alice@example.com' >> /root/.shoossh/authorized_identities
 ```
 
-The folder and the file must be owned by the account, or by root, and must not be writable by anyone else; otherwise they're ignored.
+The folder and the file must be owned by the account, or by root, and writable only by the owner; otherwise they're ignored.
 
 **Requiring privileged access for a grant.** Put `privilege="required"` before the identity, in either place, and each use of that grant is a privileged request: the person's shoossh asks them with a pop-up, unless they've switched privileged access on. They also need the privileged role if the server sets one:
 
@@ -122,7 +122,7 @@ allow  deploy privilege="required" <tenant-id>:<object-id> bob@example.com
 privilege="required" <tenant-id>:<object-id> alice@example.com
 ```
 
-It applies to that person on that account, whichever of their grants lets them in. Other people's grants aren't affected.
+It applies to that person on that account, whichever of their grants lets them in.
 
 **Granting access to a group.** Where each person has an account on the server whose GECOS field says who they are, such as with entra-ldap, a grant can name a Unix group instead of a person. It needs `gecos_identities yes` in `verifier.conf`. Write the group with `%`, as in sudoers, in either place:
 
@@ -145,13 +145,13 @@ If you set a login group, add each account to it as well, root included if root 
 sudo usermod -aG shoossh-users root
 ```
 
-Grants take effect at the next login; nothing needs restarting.
+Grants take effect at the next login.
 
 ## 4. Turn off `authorized_keys` (optional)
 
-`sshd` checks `~/.ssh/authorized_keys` before it asks shoossh. While that's on, a key listed there logs in without Entra, without your grants and roles, and without a record in shoossh's log. shoossh leaves that setting to you.
+`sshd` checks `~/.ssh/authorized_keys` before it asks shoossh. While that's on, a key listed there logs in on `sshd`'s say-so alone, bypassing Entra, your grants and roles, and shoossh's log.
 
-To make shoossh the only way to log in with a key, turn it off in `sshd`'s own configuration, by hand or with your configuration tool, for example in `/etc/ssh/sshd_config.d/10-authorized-keys.conf`:
+To make shoossh the only way to log in with a key, turn `authorized_keys` off in `sshd`'s configuration, by hand or with your configuration tool, for example in `/etc/ssh/sshd_config.d/10-authorized-keys.conf`:
 
 ```
 AuthorizedKeysFile none
@@ -166,7 +166,7 @@ sudo sshd -T | grep -i authorizedkeysfile
 
 This applies to every account, root included. People who still try a key see only *Permission denied*, so tell them first.
 
-**Make sure your own shoossh login works first,** and keep a session open while you change this, so you can't lock yourself out. Passwords and other login methods aren't changed.
+**Make sure your own shoossh login works first,** and keep a session open while you change this.
 
 ## 5. sudo without a password (optional)
 
@@ -185,7 +185,7 @@ When someone runs `sudo`, shoossh asks the SSH agent they're using, either forwa
 
 Each is a privileged request, so their shoossh asks with a pop-up, *Let alice run sudo on web1 without a password*, unless they've switched privileged access on in the tray.
 
-If shoossh can't approve, for any reason, `sudo` asks for the password as before, after a line saying why, when it's something they can fix. So installing it can't lock anyone out of `sudo`. Who may use `sudo`, and for what, still comes from `sudoers`. The usual 15-minute sudo timestamp still applies after either kind of approval.
+Otherwise `sudo` asks for the password as before, after a line saying why when it's something they can fix. Who may use `sudo`, and for what, comes from `sudoers`. The usual 15-minute sudo timestamp still applies after either kind of approval.
 
 Decisions go to `/var/log/shoossh.log` as `PAM ALLOW service=sudo …` and `PAM DENY service=sudo …`. The package displaces `/etc/pam.d/sudo` and `/etc/pam.d/sudo-i` (used by `sudo -i`) with its own, which try shoossh first and then include sudo's: dpkg moves sudo's files to `sudo.shoossh-orig` and `sudo-i.shoossh-orig`, and sudo's upgrades update them there. To change sudo's PAM rules, edit those. Removing the package puts sudo's files back.
 
@@ -221,7 +221,7 @@ Every login decision is written to `/var/log/shoossh.log`:
 | `Permission denied (publickey)`, and `DENY ... no grant lets ...` in the log | the person has no grant for that account |
 | `DENY ... the token's UPN is ...` | the person was renamed: update the grant, or assign them the UPN-change role meanwhile |
 | `DENY` naming a role | the person lacks a role the server requires; assign it in Entra, and it applies within the hour |
-| nothing in `shoossh.log` | `sshd` isn't asking shoossh: check `/etc/ssh/sshd_config.d/shoossh.conf`, and `sudo sshd -T \| grep authorizedkeyscommand` |
+| nothing in `shoossh.log` | `sshd` may be set to ask something else: check `/etc/ssh/sshd_config.d/shoossh.conf`, and `sudo sshd -T \| grep authorizedkeyscommand` |
 | a key in `authorized_keys` still works | that's expected unless step 4 is done |
 | `sudo` still asks for a password, with `PAM DENY` in the log | the reason is given: usually the role is missing, or the pop-up was refused |
 | `sudo` still asks for a password, with nothing in the log | no agent reached `sudo`: connect with `ssh -A`, and check `SSH_AUTH_SOCK` is set in that shell |

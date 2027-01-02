@@ -2,9 +2,9 @@
 
 This page shows how `sudo` decides on a server with the `shoossh-pam` package, and which settings apply at each step. SSH logins are on their own page: [SSH login paths](login_paths.md).
 
-In the chart, **green** arrows are the ways through that shoossh approves, **red** ones can only end in a refusal, and **orange** ones are ways in that don't go through shoossh at all. Grey arrows hand over to `sudo`'s password prompt, which may still let the person in.
+In the chart, **green** arrows are the ways through that shoossh approves, **red** ones can only end in a refusal, and **orange** ones are ways in that bypass shoossh. Grey arrows hand over to `sudo`'s password prompt, which may still let the person in.
 
-With `shoossh-pam` installed, `sudo` asks shoossh before it asks for the password. If shoossh can't approve, `sudo` asks for the password as before, so it can never lock anyone out.
+With `shoossh-pam` installed, `sudo` asks shoossh before it asks for the password. When shoossh doesn't approve, `sudo` asks for the password as before.
 
 ```mermaid
 flowchart TD
@@ -51,7 +51,7 @@ flowchart TD
     linkStyle 19,20 stroke:#c53030,stroke-width:3px
 ```
 
-The grant checked is for alice's own account, not root: `sudo` decides what alice may run, and shoossh only stands in for her password.
+The grant checked is for alice's own account: `sudo` decides what alice may run, and shoossh stands in for the password.
 
 ## Where each setting applies
 

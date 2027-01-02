@@ -5,8 +5,6 @@ The shoossh client runs on the computer you connect from. It has two parts:
 - **The agent**, which signs you in to Microsoft Entra ID, keeps a short-lived pass up to date, and acts as your SSH agent, so `ssh` and PuTTY can use it.
 - **The tray app**, which runs the agent, shows its state, and lets you sign in, sign out and change settings. Its [user manual](shoossh-tray.md) explains how to use it.
 
-There is a client for **Windows** and for **Linux**.
-
 ## Before you start
 
 Your administrator gives you three values, from the shoossh app registration in Entra (see [Registering shoossh with your identity provider](idp_registration.md)):
@@ -24,7 +22,7 @@ On Windows, your organisation may already have set these for you.
 ### Install
 
 1. Download the installer, `shoossh-<version>-x64.msi`, from the [latest release](https://github.com/shoossh/shoossh/releases/latest). To build it yourself instead, use `packaging/windows/build.sh`, which needs `wixl` from msitools (`apt install wixl` on Debian).
-2. Run it. It installs for your account only, so it doesn't need administrator rights. The MSI isn't code-signed yet, so Windows SmartScreen warns first; choose **More info**, then **Run anyway**.
+2. Run it. It installs for your account only, and runs without administrator rights. The MSI is unsigned, so Windows SmartScreen warns first; choose **More info**, then **Run anyway**.
 
 The installer:
 
@@ -43,14 +41,14 @@ The shoossh icon in the notification area turns green when you're signed in and 
 ### Connect
 
 - **OpenSSH** (`ssh` in Windows Terminal or PowerShell): the tray app points `SSH_AUTH_SOCK` at the agent when it starts. Open a new terminal window, then `ssh <account>@<server>`.
-- **PuTTY and WinSCP:** they find the shoossh agent the way they find Pageant, with no setup. PuTTY needs version 0.78 or later. If Pageant itself is running, close it.
+- **PuTTY and WinSCP:** they find the shoossh agent the way they find Pageant. PuTTY needs version 0.78 or later. If Pageant itself is running, close it.
 
 ### ssh: links
 
 Clicking a link such as `ssh://alice@web1.example.com:2222` opens an OpenSSH connection through shoossh, in a new console window (your default terminal app, such as Windows Terminal).
 
 - **Asks first:** a link can come from any web page, so shoossh always asks "Connect?" before it connects.
-- **Only account, host and port:** shoossh takes these three from the link. It refuses any link with anything else: a path, a query, a password, `;fingerprint=` parameters, percent escapes, or a user or host name with unusual characters. So a link can't pass ssh an option or a command.
+- **Only account, host and port:** shoossh takes these three from the link. It refuses any link with anything else, such as a path, a query, a password, `;fingerprint=` parameters, percent escapes, or unusual characters in the user or host name.
 - **Needs OpenSSH Client:** shoossh runs Windows' own `ssh.exe`. If it's missing, add **OpenSSH Client** in **Settings → System → Optional features**.
 - **Who opens them:** the installer makes shoossh open `ssh:` links for your account, unless another program already does. `shoossh status` shows which program opens them. `shoossh ssh-links on` takes them over, `shoossh ssh-links off` gives them up. Removing shoossh gives them up too.
 
@@ -100,9 +98,9 @@ The `shoossh` package starts the tray app every time someone logs in to a deskto
 shoossh tray
 ```
 
-It works on desktops that support tray icons through StatusNotifierItem: KDE, and GNOME with the AppIndicator extension. On Debian and Ubuntu, install that with `sudo apt install gnome-shell-extension-appindicator`, log out and back in, then run `gnome-extensions enable ubuntu-appindicators@ubuntu.com`. Elsewhere the agent still runs, but there's no icon to click; `shoossh tray` says so when you start it by hand.
+It works on desktops that support tray icons through StatusNotifierItem: KDE, and GNOME with the AppIndicator extension. On Debian and Ubuntu, install that with `sudo apt install gnome-shell-extension-appindicator`, log out and back in, then run `gnome-extensions enable ubuntu-appindicators@ubuntu.com`. On other desktops the agent runs without an icon; `shoossh tray` says so when you start it by hand.
 
-Started at login, the tray stays quiet until shoossh is set up, so people on the computer who don't use shoossh aren't bothered by it. To set it up, click the shoossh icon and choose **Settings…**. Enter the three values, then choose **Save and sign in**. From then on, it signs you in by itself at each login. Started by hand with `shoossh tray`, it opens Settings by itself, as on Windows. If an administrator has set the values in `/etc/shoossh/client.json`, there's nothing to set up, and it signs in by itself.
+Started at login, the tray stays quiet until shoossh is set up. To set it up, click the shoossh icon and choose **Settings…**. Enter the three values, then choose **Save and sign in**. From then on, it signs you in by itself at each login. Started by hand with `shoossh tray`, it opens Settings by itself. If an administrator has set the values in `/etc/shoossh/client.json`, it signs in by itself.
 
 To stop it starting for you, turn it off in your desktop's startup or autostart settings. That writes a copy in `~/.config/autostart` that hides the system-wide entry for you only. To turn it off yourself, create `~/.config/autostart/shoossh-tray.desktop` containing:
 
@@ -169,7 +167,7 @@ Instead of the Settings page (it opens in your browser on Linux) or command-line
 }
 ```
 
-Keep `/etc/shoossh` and `client.json` owned by root and not writable by anyone else (modes 755 and 644). Otherwise nobody on the computer can use shoossh until it's fixed, and the tray's menu says why. Your own `settings.json` must not be writable by anyone else either.
+Keep `/etc/shoossh` and `client.json` owned by root and writable only by root (modes 755 and 644), and your own `settings.json` writable only by you. Otherwise shoossh stops until it's fixed, and the tray's menu says why.
 
 On the **Directory** tab in Settings, **Import** fills the boxes in from a [setup file](#setup-file), and so does pasting its text into one of them.
 
@@ -185,7 +183,7 @@ Then `ssh <account>@<server>`.
 
 ## Setup file
 
-To save people typing three long IDs, an administrator can hand out a small setup file, `shoossh.json`, by email, chat or a shared folder:
+An administrator can hand out a small setup file, `shoossh.json`, by email, chat or a shared folder:
 
 ```json
 {
@@ -197,11 +195,11 @@ To save people typing three long IDs, an administrator can hand out a small setu
 
 It can also suggest `confirm_logins`, `privileged_requests`, `locked_requests` and `silent_sign_in`, with the values described under [Confirming logins](#confirming-logins), [Privileged access](#privileged-access) and [While the computer is locked](#while-the-computer-is-locked). It's the same form as `/etc/shoossh/client.json`.
 
-In **Settings**, on the **Directory** tab, **Import…** (Windows) or **Import** (Linux) opens the file, or the person pastes its text into any of the three boxes. shoossh checks every value, fills the boxes in, and saves nothing until the person chooses **Save** or **Save and sign in**. Values set by your organisation's policy stay as they are. A misspelt name or a malformed ID is refused, with the reason, rather than half-used.
+In **Settings**, on the **Directory** tab, **Import…** (Windows) or **Import** (Linux) opens the file, or the person pastes its text into any of the three boxes. shoossh checks every value, fills the boxes in, and saves nothing until the person chooses **Save** or **Save and sign in**. Values set by your organisation's policy stay as they are. A file with a misspelt name or a malformed ID is refused, with the reason.
 
-To make one from a computer that's already set up, choose **Export…** (**Export** on Linux) on the **Directory** tab in Settings. It writes the values on the form, saved or not; where a box is empty, it uses what's in effect instead: your organisation's policy, or the installer's or the environment's value. Options left at their defaults aren't included.
+To make one from a computer that's already set up, choose **Export…** (**Export** on Linux) on the **Directory** tab in Settings. It writes the values on the form, saved or not; where a box is empty, it uses what's in effect instead: your organisation's policy, or the installer's or the environment's value. Options left at their defaults are left out.
 
-The file holds no secrets: the IDs only say which tenant and app to sign in to, and anyone in your organisation could find them. It's safe to email.
+The file holds no secrets, so it's safe to email.
 
 ## Check that it works
 
@@ -228,37 +226,37 @@ shoossh privileged 1h
 shoossh privileged off
 ```
 
-While it's on, shoossh still asks about requests forwarded from a server, such as sudo there, so that no server can use your rights without you knowing. To stop it asking for a while, choose **Yes, for 1 hour** in the pop-up, which covers only that server. It also still asks about whatever **Ask before each SSH login** covers.
+While it's on, shoossh still asks about requests forwarded from a server, such as sudo there. To stop it asking for a while, choose **Yes, for 1 hour** in the pop-up, which covers only that server. It also asks about whatever **Ask before each SSH login** covers.
 
-Without the role, you won't see the menu item. **Privileged requests** in Settings can also make shoossh always ask (`ask`), or refuse them all (`deny`); the default is `ask-when-off`. Administrators can set it with the `PrivilegedRequests` policy value on Windows, or `privileged_requests` in `/etc/shoossh/client.json` on Linux.
+The menu item appears only if you have the role. **Privileged requests** in Settings can also make shoossh always ask (`ask`), or refuse them all (`deny`); the default is `ask-when-off`. Administrators can set it with the `PrivilegedRequests` policy value on Windows, or `privileged_requests` in `/etc/shoossh/client.json` on Linux.
 
 ## Confirming logins
 
 shoossh can ask you with a pop-up before it signs each SSH login. Choose under **Ask before each SSH login** in Settings:
 
 - **Never.**
-- **Only for requests forwarded from a server.** If you log in with agent forwarding (`ssh -A`), the server can ask your agent to sign logins to other servers. With this choice you see each one, and your own logins aren't interrupted. OpenSSH 8.9 and later say when a request is forwarded.
-- **For forwarded or unspecified requests**, the default. PuTTY, WinSCP, OpenSSH before 8.9 (including Windows 10's built-in ssh) and some other SSH tools don't specify whether a request is forwarded. This choice asks about theirs too, as otherwise a server you forward your agent to from PuTTY could use it without you knowing. So each login from these tools asks. If you never forward your agent from them, you can choose the one above instead.
+- **Only for requests forwarded from a server.** If you log in with agent forwarding (`ssh -A`), the server can ask your agent to sign logins to other servers. With this choice you're asked about those, and your own logins go straight through. OpenSSH 8.9 and later say when a request is forwarded.
+- **For forwarded or unspecified requests**, the default. PuTTY, WinSCP, OpenSSH before 8.9 (including Windows 10's built-in ssh) and some other SSH tools leave out whether a request is forwarded, so this choice asks about every login from them. If you never forward your agent from them, you can choose the one above instead.
 - **For every login.**
 
-The pop-up names the account, and the server when your `~/.ssh/known_hosts` names it, or else its host key fingerprint. **No** is the default button, and no answer within 30 seconds counts as no. Tools that open many connections at once, such as WinSCP or Ansible, ask once per connection.
+The pop-up names the account, and the server when your `~/.ssh/known_hosts` names it, or else its host key fingerprint. **No** is the default button, and the answer after 30 seconds. Tools that open many connections at once, such as WinSCP or Ansible, ask once per connection.
 
 The pop-up shows the account and the server in bold. On Linux it uses `zenity` when it's installed, and otherwise the standard `ssh-askpass` dialog, in plain text: install the `zenity` or `ssh-askpass` package. Setting `SSH_ASKPASS`, to `ksshaskpass` for example, picks that program instead. Without either, or without a desktop, logins that need confirming are refused. Every request to sign goes in the agent's log, whether or not you were asked: the account, the server, and whether it was signed. `shoossh agent --confirm all` sets it on the command line. Where your organisation sets it, the Settings page shows it read-only; otherwise the stricter of the setting and `--confirm` applies.
 
 ## While the computer is locked
 
-While your screen is locked, shoossh offers no keys and signs nothing: not your shoossh pass, not keys added with `ssh-add`, and not sudo requests from servers. SSH sessions already open carry on, and you stay signed in, so everything works again once you unlock.
+While your screen is locked, shoossh offers no keys and signs nothing: not your shoossh pass, not keys added with `ssh-add`, and not sudo requests from servers. SSH sessions already open carry on, and you stay signed in.
 
 This is on by default. If you need logins to work while you're away, such as a long Ansible run or a scheduled backup, set **While this computer is locked** in Settings to **Carry on as usual**. Administrators can set it with the `LockedRequests` policy value on Windows, or `locked_requests` in `/etc/shoossh/client.json` on Linux: `deny` (the default) or `allow`.
 
 - **Windows:** a disconnected Remote Desktop session, or one left by switching user, counts as locked too.
-- **Linux:** shoossh asks `systemd-logind`, which GNOME and KDE tell when they lock. Simple screen lockers such as `i3lock` don't, so shoossh can't see those. If you're logged in to a desktop that's locked, shoossh refuses requests from your SSH sessions to that computer as well. Without a desktop, as on a server, nothing counts as locked.
+- **Linux:** shoossh asks `systemd-logind`, which GNOME and KDE tell when they lock. It can't see simple screen lockers such as `i3lock`. If you're logged in to a desktop that's locked, shoossh refuses requests from your SSH sessions to that computer as well. Without a desktop, the computer always counts as unlocked.
 
 ## sudo and other PAM requests
 
-For these, the agent gets a second pass, for the `pam.login` scope on the same API, when it gets the SSH one; you don't sign in twice. If your organisation hasn't set up that scope, `shoossh status` and the tray say *PAM unavailable*, and SSH logins work as usual. To use another scope, set `SHOOSSH_PAM_SCOPE` to it in full, such as `api://<application-id>/pam.login`.
+For these, the agent gets a second pass, for the `pam.login` scope on the same API, when it gets the SSH one. Until your organisation sets up that scope, `shoossh status` and the tray say *PAM unavailable*. To use another scope, set `SHOOSSH_PAM_SCOPE` to it in full, such as `api://<application-id>/pam.login`.
 
-When a server's sudo (or another PAM service set up for shoossh) asks for your shoossh pass, the pop-up says so: *Let alice run sudo on web1 (SHA256:…) without a password*. The server signs each request with its SSH host key, so shoossh knows which server is asking by that key, not by the name it gives itself. When it can be sure the request comes straight from that server, the pop-up offers more answers:
+When a server's sudo (or another PAM service set up for shoossh) asks for your shoossh pass, the pop-up says so: *Let alice run sudo on web1 (SHA256:…) without a password*. The server signs each request with its SSH host key, and shoossh identifies the server by that key. When it can be sure the request comes straight from that server, the pop-up offers more answers:
 
 - **Yes, for 1 hour** and **Yes, for 8 hours**: requests from that server, by its host key, go ahead without asking for that long. Given to sudo, it covers sudo too; given to a request that raises no rights, only those. It's kept in memory, so restarting the agent or signing out forgets it. The tray's **Allowed hosts** menu lists these, and choosing one forgets it.
 - **Always on this host**: only for requests that raise no rights, never for sudo. It's kept in `allowed_hosts` in shoossh's folder.
@@ -267,11 +265,11 @@ When a server's sudo (or another PAM service set up for shoossh) asks for your s
 
 SSH logins get the same two timed buttons when OpenSSH's session binding proves the server; see [Allowing a host for a while](shoossh-tray.md#allowing-a-host-for-a-while).
 
-shoossh is sure when the request comes through agent forwarding from the same server (OpenSSH 8.9 or later), or from a program on your own computer, checked against its own host keys. If a request names one server but comes through another, as a relay would, the pop-up warns you and offers only Yes and No; that's also what you see for a sudo two hops away. With PuTTY or an older OpenSSH, it can't tell, so it offers only Yes and No. With **Privileged requests** set to `ask`, sudo is never allowed for a while.
+shoossh is sure when the request comes through agent forwarding from the same server (OpenSSH 8.9 or later), or from a program on your own computer, checked against its own host keys. If a request names one server but comes through another, as a relay would, the pop-up warns you and offers only Yes and No; that's also what you see for a sudo two hops away. With PuTTY or an older OpenSSH, which don't prove the server, it offers only Yes and No. With **Privileged requests** set to `ask`, sudo pop-ups offer only Yes and No.
 
 ## Signing in through Windows
 
-If your Windows computer is joined to your organisation, or has your work account added (**Settings → Accounts → Access work or school**), shoossh signs in with that, both at the start and for each new pass. The browser doesn't open, and shoossh holds no refresh token that someone could steal.
+If your Windows computer is joined to your organisation, or has your work account added (**Settings → Accounts → Access work or school**), shoossh signs in with that, both at the start and for each new pass. No browser opens, and shoossh holds only the current pass.
 
 Sometimes Microsoft needs something from you, such as MFA. shoossh then shows a notification and opens the browser. If the computer is locked, it waits until you unlock it.
 
@@ -281,9 +279,8 @@ If the browser opens at nearly every renewal, about once an hour, your organisat
 
 ## Good to know
 
-- **On Windows, shoossh uses your Windows sign-in** if it can, so it needs no browser and keeps no lasting sign-in of its own (see [Signing in through Windows](#signing-in-through-windows)).
-- **Your sign-in isn't saved to disk.** Otherwise, after you restart the computer, or quit the tray app, you sign in again. The tray app does this by itself when it starts, often without a prompt if your browser is still signed in to Microsoft.
+- **Your sign-in is kept only in memory.** After you restart the computer, or quit the tray app, you sign in again. The tray app does this by itself when it starts, often without a prompt.
 - **Sign out** in the tray, or `shoossh logout`, ends your sign-in straight away. New SSH logins then need a new sign-in.
 - **Your other SSH keys can go in shoossh too.** Add them with `ssh-add`; they're kept in memory only, and offered after your shoossh pass (see the [tray manual](shoossh-tray.md#your-other-ssh-keys)).
 - **Your key stays on your computer.** On Windows it's created in the TPM chip and can't be copied off. On Linux it's a file in `~/.config/shoossh` that only you can read.
-- How to use the tray is in its [user manual](shoossh-tray.md), and more detail in [Technical details](technical.md).
+- [Technical details](technical.md) explains how it all works.

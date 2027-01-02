@@ -1,10 +1,10 @@
 # Registering shoossh with your identity provider
 
-shoossh uses **Microsoft Entra ID** as its identity provider. This page sets up Entra for shoossh. You do it once for your organisation, before installing [clients](client_installation.md) or [servers](server_installation.md).
+shoossh uses **Microsoft Entra ID** as its identity provider. Set up Entra once for your organisation, before installing [clients](client_installation.md) or [servers](server_installation.md).
 
 You need one **app registration**. It does two jobs:
 
-- **The client.** It's what the shoossh agent signs in with. It's a public client, so there's no client secret to protect.
+- **The client.** It's what the shoossh agent signs in with. It's a public client, without a client secret.
 - **The API.** It's what servers accept passes for. Each pass is an access token tied to the user's key: for the `ssh.login` scope, for SSH logins, or for the `pam.login` scope, for sudo and other PAM services on servers with `shoossh-pam`.
 
 You need to be able to create app registrations in Entra, and, for app roles and Conditional Access, an Entra admin role such as Cloud Application Administrator.
@@ -19,7 +19,7 @@ In the [Entra admin centre](https://entra.microsoft.com), go to **Identity → A
 
 Choose **Register**.
 
-To show shoossh's icon on Microsoft's sign-in and consent pages, and in My Apps, open **Branding & properties** and upload [`images/shoossh-logo.png`](images/shoossh-logo.png) as the logo. It's 240×240 pixels and 5 KB, within Entra's limits. It's optional: it only changes what people see.
+To show shoossh's icon on Microsoft's sign-in and consent pages, and in My Apps, open **Branding & properties** and upload [`images/shoossh-logo.png`](images/shoossh-logo.png) as the logo. This is optional.
 
 ## 2. Expose the API
 
@@ -37,7 +37,7 @@ Under **Expose an API**:
    - **Admin consent display name:** `Authenticate to PAM services on servers`
    - **Admin consent description:** `Lets shoossh answer sudo and other PAM services on servers that trust this app, without a password.`
 
-   It's optional. Without it, or without consent for it, SSH logins work as usual, and no server accepts shoossh for PAM: leaving it out switches PAM off for the whole organisation. Who may use it, and for which accounts, is still up to each server's grants and the `access.privileged` role.
+   This scope is optional: leaving it out switches PAM off for the whole organisation. Each server's grants and the `access.privileged` role decide who may use it, and for which accounts.
 
 ## 3. Let shoossh sign in
 
@@ -49,13 +49,13 @@ Under **Authentication**:
 Under **API permissions**:
 
 1. **Add a permission → My APIs → shoossh**, and select the `ssh.login` scope, and `pam.login` if you added it.
-2. Choose **Grant admin consent for <your organisation>**, so users aren't asked to consent.
+2. Choose **Grant admin consent for <your organisation>**, which consents for all your users.
 
 ## 4. Use v2 access tokens (recommended)
 
-Under **Manifest**, set `api.requestedAccessTokenVersion` to `2`. In the older manifest format, the setting is `accessTokenAcceptedVersion`. Servers can accept v1 tokens too, but v2 tokens are the current format.
+Under **Manifest**, set `api.requestedAccessTokenVersion` to `2`. In the older manifest format, the setting is `accessTokenAcceptedVersion`. Servers accept v1 tokens too.
 
-v2 tokens don't carry the user's UPN by default. Under **Token configuration → Add optional claim → Access**, add `upn`, so the UPN check in grants uses the real UPN.
+To put the user's UPN in v2 tokens, under **Token configuration → Add optional claim → Access**, add `upn`. The UPN check in grants uses it.
 
 ## 5. Note the values
 
@@ -67,7 +67,7 @@ From the app's **Overview** page, note these values. You need them when you inst
 | **Application (client) ID** | clients, as the client ID; servers, as an audience and the allowed client |
 | **Application ID URI**, such as `api://<application-id>` | clients, as the API scope `api://<application-id>/ssh.login` (the agent asks for `…/pam.login` on the same URI by itself); servers, as an audience |
 
-These IDs identify your organisation and app; they aren't secrets. shoossh has no client secret.
+These IDs are safe to share.
 
 ## 6. App roles
 
@@ -77,7 +77,7 @@ App roles let you control SSH access centrally, on top of each server's grants. 
 - a role for privileged accounts, `access.privileged`, for root and root-equivalent accounts;
 - a role whose holders are matched on tenant ID and object ID alone, without the UPN check: `access.tid_oid_match_only`, for people who've been renamed, until their grants are updated.
 
-Servers require `access.privileged` for privileged accounts, and accept `access.tid_oid_match_only`, by default, so define both, with these values. Until someone holds `access.privileged`, nobody can log in to root on a server with the default answers.
+Servers require `access.privileged` for privileged accounts, and accept `access.tid_oid_match_only`, by default, so define both, with these values. With the default answers, only people who hold `access.privileged` can log in to root.
 
 To define one, go to **App roles → Create app role**: allowed member types *Users/Groups*, and the value. Values are matched exactly, case included.
 
@@ -90,10 +90,10 @@ A role change applies to each user's next pass, so within about an hour.
 Conditional Access needs Entra ID P1. Under **Protection → Conditional Access → Create new policy**:
 
 - **Target resources:** the shoossh app.
-- **Grant:** *Require multifactor authentication*. Authenticator push with number matching works well.
-- **Session → Sign-in frequency:** for example 8 to 12 hours, so people approve one MFA prompt per working day.
+- **Grant:** *Require multifactor authentication*.
+- **Session → Sign-in frequency:** for example 8 to 12 hours.
 
-When the sign-in frequency runs out, Entra refuses to renew the pass, and the shoossh tray app asks the user to sign in again. Windows computers that are joined, or have the work account added, sign in through Windows for each pass, and the browser opens only when that isn't enough for your policies. Sign-in frequency is also the way to limit how long a sign-in lasts: Entra no longer lets you set refresh token lifetimes directly.
+When the sign-in frequency runs out, Entra refuses to renew the pass, and the shoossh tray app asks the user to sign in again. Windows computers that are joined, or have the work account added, sign in through Windows for each pass, and the browser opens when your policies need more. Sign-in frequency also sets how long a sign-in lasts.
 
 ## Next
 
