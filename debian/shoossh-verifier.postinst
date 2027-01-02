@@ -144,6 +144,15 @@ configure_sshd() {
 		fi
 	fi
 
+	# %C gives the log each login's address. sshd before OpenSSH 9.4 (Debian
+	# 12, Ubuntu 22.04) doesn't know it, and then fails every login that
+	# offers a key, which 'sshd -t' doesn't notice.
+	connection=
+	version=$(dpkg-query -W -f '${Version}' openssh-server 2>/dev/null || true)
+	if [ -n "$version" ] && dpkg --compare-versions "$version" ge 1:9.4; then
+		connection="--connection %C "
+	fi
+
 	mkdir -p "$SSHD_DIR"
 	{
 		echo "$MARKER: run 'dpkg-reconfigure shoossh-verifier' to change."
@@ -159,7 +168,7 @@ configure_sshd() {
 			echo "# sshd asks shoossh about SSH certificates; keys in authorized_keys keep working."
 		fi
 		cat <<EOF
-AuthorizedKeysCommand $VERIFIER verify --connection %C %u %k %t
+AuthorizedKeysCommand $VERIFIER verify $connection%u %k %t
 AuthorizedKeysCommandUser shoossh
 # Lets shoossh tell the session who logged in (SHOOSSH_TID, SHOOSSH_OID,
 # SHOOSSH_UPN, SHOOSSH_GRANT, SHOOSSH_UPN_CHANGED); no other variables.

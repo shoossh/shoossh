@@ -1,3 +1,13 @@
+shoossh (0.5.3) unstable; urgency=high
+
+  * Fix logins on servers with OpenSSH before 9.4, such as Debian 12 and
+    Ubuntu 22.04. Their sshd doesn't know %C, which shoossh put in its
+    AuthorizedKeysCommand, and failed every login that offered a key,
+    authorized_keys included. It's left out there, so the log doesn't say
+    where logins came from. Upgrading corrects sshd's configuration.
+
+ -- David Cureton <david.cureton@dcureton.com>  Sat, 02 Jan 2027 13:16:01 +1100
+
 shoossh (0.5.2) unstable; urgency=medium
 
   * verifier.conf may be a symlink to another file in /etc/shoossh, checked

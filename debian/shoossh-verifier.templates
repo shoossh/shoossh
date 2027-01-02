@@ -110,7 +110,7 @@ Description: sshd was not configured for shoossh
  To use shoossh, add these lines to sshd's configuration yourself, and
  reload sshd:
  .
-   AuthorizedKeysCommand /usr/bin/shoossh-verifier verify --connection %C %u %k %t
+   AuthorizedKeysCommand /usr/bin/shoossh-verifier verify %u %k %t
    AuthorizedKeysCommandUser shoossh
 
 Template: shoossh-verifier/config_refused

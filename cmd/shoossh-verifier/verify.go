@@ -35,7 +35,8 @@ AuthorizedKeysCommand; add to sshd_config:
     AuthorizedKeysCommandUser shoossh
 
 --connection %C (optional) passes the connection's addresses, so the log
-says where each login came from.
+says where each login came from. It needs OpenSSH 9.4 or later: older sshd
+doesn't know %C, and fails every login that offers a key.
 
 For a certificate whose Entra token is valid, bound to the certificate's key
 and granted a login as <user>, it prints a cert-authority line for sshd.
