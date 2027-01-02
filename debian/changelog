@@ -1,3 +1,13 @@
+shoossh (0.5.7) unstable; urgency=medium
+
+  * shoossh-verifier sets sshd up when it's installed or upgraded, without
+    waiting for the Entra IDs, so filling in verifier.conf is enough. Until
+    then shoossh refuses its own logins, and others work as before. To leave
+    sshd alone, answer no to shoossh-verifier/configure_sshd. An
+    AuthorizedKeysCommand that's already set is still left alone.
+
+ -- David Cureton <david.cureton@dcureton.com>  Sat, 02 Jan 2027 18:43:55 +1100
+
 shoossh (0.5.6) unstable; urgency=medium
 
   * shoossh-verifier no longer turns authorized_keys off, or asks about it:

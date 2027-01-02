@@ -113,7 +113,7 @@ not_configured() {
 # could silently replace one in use.
 configure_sshd() {
 	if ! command -v sshd >/dev/null 2>&1 && [ ! -x /usr/sbin/sshd ]; then
-		not_configured "openssh-server isn't installed."
+		echo "shoossh-verifier: openssh-server isn't installed. Once it is, run 'sudo dpkg-reconfigure shoossh-verifier'." >&2
 		return
 	fi
 	if ! grep -Eqs '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/\*\.conf' /etc/ssh/sshd_config; then
@@ -214,6 +214,18 @@ unconfigure_sshd() {
 	fi
 }
 
+# apply_sshd: set sshd up, or undo that, as answered; yes unless told
+# otherwise. This doesn't wait for a valid configuration: until there is one
+# shoossh refuses every login, and sshd's other ways to log in still work.
+apply_sshd() {
+	db_get shoossh-verifier/configure_sshd
+	if [ "$RET" = true ]; then
+		configure_sshd
+	else
+		unconfigure_sshd
+	fi
+}
+
 #DEBHELPER#
 
 case "$1" in
@@ -244,12 +256,7 @@ configure)
 	if displaced; then
 		echo "shoossh-verifier: $CONF comes from $(dpkg-divert --listpackage "$CONF")." >&2
 		warn_config
-		db_get shoossh-verifier/configure_sshd
-		if [ "$RET" = true ] && "$VERIFIER" verify --check-config >/dev/null 2>&1; then
-			configure_sshd
-		else
-			unconfigure_sshd
-		fi
+		apply_sshd
 		warn_old_commands
 		db_stop
 		exit 0
@@ -258,9 +265,9 @@ configure)
 	db_get shoossh-verifier/tenant; t=$RET
 	db_get shoossh-verifier/clients
 	if [ -z "$t" ] || [ -z "$(echo "$RET" | tr -d '[:space:]')" ]; then
-		echo "shoossh-verifier: installed, but not configured: sshd is unchanged." >&2
-		echo "To set up shoossh logins, run 'sudo dpkg-reconfigure shoossh-verifier'." >&2
-		unconfigure_sshd
+		echo "shoossh-verifier: shoossh needs your Entra IDs, and refuses its logins until then." >&2
+		echo "Run 'sudo dpkg-reconfigure shoossh-verifier', or fill in $CONF." >&2
+		apply_sshd
 		warn_config
 		exit 0
 	fi
@@ -276,7 +283,7 @@ configure)
 		echo "shoossh-verifier: the new configuration isn't valid, so $CONF was left as it was:" >&2
 		echo "  $problem" >&2
 		echo "Run 'dpkg-reconfigure shoossh-verifier' to fix it." >&2
-		unconfigure_sshd
+		apply_sshd
 		warn_config
 		exit 0
 	fi
@@ -291,12 +298,7 @@ configure)
 	ucfr shoossh-verifier "$CONF"
 	warn_config
 
-	db_get shoossh-verifier/configure_sshd
-	if [ "$RET" = true ]; then
-		configure_sshd
-	else
-		unconfigure_sshd
-	fi
+	apply_sshd
 	warn_old_commands
 
 	if [ -z "$2" ]; then
