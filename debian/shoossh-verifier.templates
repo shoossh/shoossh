@@ -78,9 +78,8 @@ Description: Keep accepting keys in users' authorized_keys files?
  shoossh isn't the only way in.
  .
  Choose no to make shoossh the only way to log in with a key: this sets
- AuthorizedKeysFile none, for root too, and shows a login banner saying
- that keys in authorized_keys aren't used here. The banner's text is in
- /etc/shoossh/sshd-banner; a banner sshd already shows is kept instead.
+ AuthorizedKeysFile none, for root too. People whose key was listed there
+ then see only "Permission denied", so tell them first.
  .
  Check first that shoossh logins work, or you may lock yourself out of
  this host.

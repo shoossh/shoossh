@@ -1,3 +1,13 @@
+shoossh (0.5.5) unstable; urgency=medium
+
+  * Remove the login banner shown when authorized_keys is turned off, and
+    its file, /etc/shoossh/sshd-banner, to keep sshd's configuration
+    simple. Upgrading takes the Banner line out of
+    /etc/ssh/sshd_config.d/shoossh.conf. An edited banner file is kept as
+    sshd-banner.dpkg-bak.
+
+ -- David Cureton <david.cureton@dcureton.com>  Sat, 02 Jan 2027 18:05:40 +1100
+
 shoossh (0.5.4) unstable; urgency=medium
 
   * Remove the shoossh-sshd-test package, the second sshd on port 2222 for

@@ -157,7 +157,7 @@ Grants take effect at the next login; nothing needs restarting.
 sudo dpkg-reconfigure shoossh-verifier
 ```
 
-Answer **No** to *Keep accepting keys in users' authorized_keys files?*. This turns `authorized_keys` off for every account, root included. It also shows a login banner saying that keys aren't used on this server. You can change the banner's text in `/etc/shoossh/sshd-banner`.
+Answer **No** to *Keep accepting keys in users' authorized_keys files?*. This turns `authorized_keys` off for every account, root included. People who still try a key see only *Permission denied*, so tell them first.
 
 **Make sure your own shoossh login works first,** and keep a session open while you change this, so you can't lock yourself out. Passwords and other login methods aren't changed.
 

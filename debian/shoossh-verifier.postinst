@@ -11,7 +11,6 @@ CACHE=/var/cache/shoossh
 LOG=/var/log/shoossh.log
 SSHD_DIR=/etc/ssh/sshd_config.d
 DROPIN=$SSHD_DIR/shoossh.conf
-BANNER=$CONF_DIR/sshd-banner
 MARKER="# Managed by shoossh-verifier"
 GRANTS=/etc/shoossh/authorized_identities.d
 # Every setting explained, and all off: in place until shoossh is set up.
@@ -135,14 +134,6 @@ configure_sshd() {
 
 	db_get shoossh-verifier/authorized_keys
 	keys=$RET
-	banner=
-	if [ "$keys" = false ]; then
-		# sshd shows one banner, the first it reads: keep one already set.
-		current=$(/usr/sbin/sshd -T 2>/dev/null | awk '$1 == "banner" { $1 = ""; sub(/^ /, ""); print }')
-		if [ -z "$current" ] || [ "$current" = none ] || [ "$current" = "$BANNER" ]; then
-			banner=yes
-		fi
-	fi
 
 	# %C gives the log each login's address. sshd before OpenSSH 9.4 (Debian
 	# 12, Ubuntu 22.04) doesn't know it, and then fails every login that
@@ -160,10 +151,6 @@ configure_sshd() {
 			echo "# sshd asks shoossh about SSH certificates, and keys in authorized_keys"
 			echo "# are not used, so shoossh is the only way to log in with a key."
 			echo "AuthorizedKeysFile none"
-			if [ -n "$banner" ]; then
-				echo "# Tells people trying a key why it isn't accepted."
-				echo "Banner $BANNER"
-			fi
 		else
 			echo "# sshd asks shoossh about SSH certificates; keys in authorized_keys keep working."
 		fi

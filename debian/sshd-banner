@@ -1,2 +1,0 @@
-This server accepts SSH logins through shoossh only, signed in with
-Microsoft Entra ID. Keys in ~/.ssh/authorized_keys are not used here.
