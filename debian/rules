@@ -64,10 +64,6 @@ override_dh_auto_install:
 override_dh_dwz:
 override_dh_strip:
 
-# shoossh-sshd-test's maintainer scripts enable and start the unit
-# themselves.
-override_dh_installsystemd:
-
 # Static Go programs (CGO_ENABLED=0): no shared libraries to provide or
 # depend on, and a cross-build needs no cross objdump.
 override_dh_makeshlibs:

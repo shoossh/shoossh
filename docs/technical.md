@@ -323,7 +323,7 @@ It installs without asking anything, and changes nothing until it is configured.
 - installs `/etc/sudoers.d/shoossh`, which lets the verifier run its `read-identities` command as root, for users' `authorized_identities` files (see below);
 - writes `/etc/shoossh/verifier.conf`, in place of the example the package puts there, which explains every setting and turns nothing on, checked with `shoossh-verifier verify --check-config` first. If the check fails, it leaves the file as it was and says which line to fix. If you edit the file by hand, your changes are kept: a later upgrade asks before replacing them, and reconfiguring starts from what's in the file;
 - adds `/etc/ssh/sshd_config.d/shoossh.conf` (the `AuthorizedKeysCommand`, and `PermitUserEnvironment` for the `SHOOSSH_*` variables) and reloads `sshd`, if you agree. It doesn't add it if `sshd` already has another `AuthorizedKeysCommand`, because `sshd` uses only the first one and this would silently replace it. It removes it again if `sshd -t` rejects the result. Removing the package takes it out.
-- if you choose not to keep `authorized_keys`, adds `AuthorizedKeysFile none` to that file, for every account including root, so shoossh is the only way to log in with a key. `sshd` checks `authorized_keys` before it asks shoossh, so while it's on, a key there gets in without Entra, grants, roles or a log entry. It also adds a login `Banner` saying keys in `authorized_keys` aren't used here, because `sshd` can't explain a refused key itself: the banner is the only text a client sees before logging in. The text is in `/etc/shoossh/sshd-banner`, which you can edit; a banner `sshd` already shows is kept instead. `sshd` uses the first `AuthorizedKeysFile` it reads, so the package checks with `sshd -T` afterwards and says so if another setting still wins. Passwords and other login methods aren't changed. Test shoossh logins first, for example with `shoossh-sshd-test` below, so you don't lock yourself out.
+- if you choose not to keep `authorized_keys`, adds `AuthorizedKeysFile none` to that file, for every account including root, so shoossh is the only way to log in with a key. `sshd` checks `authorized_keys` before it asks shoossh, so while it's on, a key there gets in without Entra, grants, roles or a log entry. It also adds a login `Banner` saying keys in `authorized_keys` aren't used here, because `sshd` can't explain a refused key itself: the banner is the only text a client sees before logging in. The text is in `/etc/shoossh/sshd-banner`, which you can edit; a banner `sshd` already shows is kept instead. `sshd` uses the first `AuthorizedKeysFile` it reads, so the package checks with `sshd -T` afterwards and says so if another setting still wins. Passwords and other login methods aren't changed. Test shoossh logins first, and keep a session open meanwhile, so you don't lock yourself out.
 
 Run `sudo dpkg-reconfigure shoossh-verifier` to change the answers. To set up many hosts without questions, preseed the answers before installing:
 
@@ -343,16 +343,6 @@ sudo DEBIAN_FRONTEND=noninteractive apt install ./dist/shoossh-verifier_<version
 ```
 
 For central grants on every host, install a file of `allow` lines in `/etc/shoossh/authorized_identities.d/`, from your configuration tool or a package of your own. Without a tenant ID, the package installs but configures nothing, and says so. An existing `verifier.conf` takes precedence over preseeded answers. Purging the package removes its configuration, cache and log, but keeps the `shoossh` user, as Debian packages usually do.
-
-**Trying it without risking your access.** `shoossh-sshd-test` runs a second sshd on port 2222 that accepts only shoossh logins, and leaves the main sshd on port 22 alone. Install it alongside `shoossh-verifier`, and answer **No** to "Configure sshd to use the shoossh verifier?", so port 22 isn't changed either:
-
-```
-sudo apt install ./dist/shoossh-verifier_<version>_amd64.deb ./dist/shoossh-sshd-test_<version>_all.deb
-ssh -p 2222 <account>@<host>
-journalctl -u shoossh-sshd-test        # sshd's side of each login
-```
-
-It runs as the `shoossh-sshd-test` service, with its own `/etc/shoossh/sshd-test.conf`, and reuses the host's SSH host keys. It doesn't read `sshd_config.d`. `authorized_keys` and passwords are off, so a login on port 2222 can only have come through shoossh, and the verifier's log says which rule allowed it. Open port 2222 in the host's firewall if there is one. Once shoossh works, remove `shoossh-sshd-test` and `dpkg-reconfigure shoossh-verifier` to configure the main sshd.
 
 *By hand, on other systems:* `sshd` only runs an `AuthorizedKeysCommand` that root owns, so install it root-owned. Use the release's `shoossh-verifier-<version>-linux-<arch>`, or `go build ./cmd/shoossh-verifier`:
 

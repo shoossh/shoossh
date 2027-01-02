@@ -7,9 +7,8 @@ The steps:
 1. [Set up Entra](#1-set-up-entra), once for your organisation.
 2. [Install the package](#2-install-the-package) on the server.
 3. [Grant access](#3-grant-access) to the people who should log in.
-4. [Try it on a test port](#4-try-it-on-a-test-port-optional), if you want to be safe.
-5. [Turn off `authorized_keys`](#5-turn-off-authorized_keys-optional), so shoossh is the only way in with a key.
-6. [sudo without a password](#6-sudo-without-a-password-optional), using the same pass.
+4. [Turn off `authorized_keys`](#4-turn-off-authorized_keys-optional), so shoossh is the only way in with a key.
+5. [sudo without a password](#5-sudo-without-a-password-optional), using the same pass.
 
 ## 1. Set up Entra
 
@@ -45,8 +44,8 @@ It asks about the server:
 | API audiences | the default, `api://<application-id> <application-id>`, filled in from the application ID, accepts both v1 and v2 tokens. If you gave the API another Application ID URI, enter that instead, without `/ssh.login` |
 | Let holders of access.tid_oid_match_only skip the UPN check? | **Yes** lets people holding that app role in on their tenant ID and object ID alone, for people who've been renamed, until their grants are updated. Default no |
 | Only allow logins to accounts in this group | for example `shoossh-users`, so each account is opted in. Optional |
-| Configure sshd to use the shoossh verifier? | **Yes**, unless you're trying it on a test port first (step 4) |
-| Keep accepting keys in authorized_keys? | **Yes** for now; see step 5 |
+| Configure sshd to use the shoossh verifier? | **Yes** |
+| Keep accepting keys in authorized_keys? | **Yes** for now; see step 4 |
 
 It then:
 
@@ -150,23 +149,7 @@ sudo usermod -aG shoossh-users root
 
 Grants take effect at the next login; nothing needs restarting.
 
-## 4. Try it on a test port (optional)
-
-To try shoossh without any risk to your own access, install `shoossh-sshd-test` too, and answer **No** to *Configure sshd to use the shoossh verifier?*. It runs a second `sshd` on port 2222 that accepts shoossh logins only, and leaves port 22 alone:
-
-```
-sudo apt install ./shoossh-verifier_<version>_amd64.deb ./shoossh-sshd-test_<version>_all.deb
-ssh -p 2222 <account>@<server>
-```
-
-Open port 2222 in the server's firewall, if it has one. Once logins work, remove the test package and configure the main `sshd`:
-
-```
-sudo apt remove shoossh-sshd-test
-sudo dpkg-reconfigure shoossh-verifier
-```
-
-## 5. Turn off `authorized_keys` (optional)
+## 4. Turn off `authorized_keys` (optional)
 
 `sshd` checks `~/.ssh/authorized_keys` before it asks shoossh. While that's on, a key listed there logs in without Entra, without your grants and roles, and without a record in shoossh's log. To make shoossh the only way to log in with a key:
 
@@ -178,7 +161,7 @@ Answer **No** to *Keep accepting keys in users' authorized_keys files?*. This tu
 
 **Make sure your own shoossh login works first,** and keep a session open while you change this, so you can't lock yourself out. Passwords and other login methods aren't changed.
 
-## 6. sudo without a password (optional)
+## 5. sudo without a password (optional)
 
 The `shoossh-pam` package lets sudo accept a shoossh pass instead of the account's password:
 
@@ -224,7 +207,7 @@ Every login decision is written to `/var/log/shoossh.log`:
 - `ALLOW` names the person, the account, where they came from, and the grant that let them in;
 - `DENY` gives the reason, such as no grant, an expired pass, or a missing role. When Entra's signature on the token checked out, it adds what the token held: `tid`, `oid`, `upn`, `aud`, `client`, `scp` (its scopes) and `roles`, so a wrong audience, client or scope shows at a glance.
 
-`sshd`'s own view is in `journalctl -u ssh`, or `journalctl -u shoossh-sshd-test` for the test port.
+`sshd`'s own view is in `journalctl -u ssh`.
 
 | Symptom | Likely cause |
 |---|---|
@@ -232,7 +215,7 @@ Every login decision is written to `/var/log/shoossh.log`:
 | `DENY ... the token's UPN is ...` | the person was renamed: update the grant, or assign them the UPN-change role meanwhile |
 | `DENY` naming a role | the person lacks a role the server requires; assign it in Entra, and it applies within the hour |
 | nothing in `shoossh.log` | `sshd` isn't asking shoossh: check `/etc/ssh/sshd_config.d/shoossh.conf`, and `sudo sshd -T \| grep authorizedkeyscommand` |
-| a key in `authorized_keys` still works | that's expected unless step 5 is done |
+| a key in `authorized_keys` still works | that's expected unless step 4 is done |
 | `sudo` still asks for a password, with `PAM DENY` in the log | the reason is given: usually the role is missing, or the pop-up was refused |
 | `sudo` still asks for a password, with nothing in the log | no agent reached `sudo`: connect with `ssh -A`, and check `SSH_AUTH_SOCK` is set in that shell |
 

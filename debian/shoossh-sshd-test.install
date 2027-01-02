@@ -1,2 +1,0 @@
-debian/sshd-test/sshd-test.conf etc/shoossh/
-debian/sshd-test/shoossh-sshd-test.service usr/lib/systemd/system/

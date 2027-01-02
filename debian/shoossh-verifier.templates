@@ -82,8 +82,8 @@ Description: Keep accepting keys in users' authorized_keys files?
  that keys in authorized_keys aren't used here. The banner's text is in
  /etc/shoossh/sshd-banner; a banner sshd already shows is kept instead.
  .
- Check first that shoossh logins work, for example with the
- shoossh-sshd-test package, or you may lock yourself out of this host.
+ Check first that shoossh logins work, or you may lock yourself out of
+ this host.
  Passwords and other login methods are not changed.
 
 Template: shoossh-verifier/authorized_keys_still_on

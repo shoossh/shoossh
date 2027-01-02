@@ -58,12 +58,3 @@ Description: sudo and other PAM services without a password, using a shoossh pas
  .
  Other PAM services that run as root can use the same check, with
  'shoossh-verifier pam-auth'; it only ever answers for the person asking.
-
-Package: shoossh-sshd-test
-Architecture: all
-Depends: ${misc:Depends}, shoossh-verifier (= ${binary:Version}), openssh-server, init-system-helpers
-Description: shoossh-only SSH server on port 2222, for testing
- Runs a second sshd, as the shoossh-sshd-test service, on port 2222. It
- accepts only shoossh logins: no authorized_keys and no passwords. The
- main sshd on port 22 is left untouched, so testing shoossh can't lock you
- out of the host. Remove this package when you're done testing.

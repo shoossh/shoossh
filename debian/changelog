@@ -1,3 +1,11 @@
+shoossh (0.5.4) unstable; urgency=medium
+
+  * Remove the shoossh-sshd-test package, the second sshd on port 2222 for
+    testing: it added complexity for little use. Where it's installed,
+    remove it to upgrade shoossh-verifier: apt remove shoossh-sshd-test.
+
+ -- David Cureton <david.cureton@dcureton.com>  Sat, 02 Jan 2027 17:58:15 +1100
+
 shoossh (0.5.3) unstable; urgency=high
 
   * Fix logins on servers with OpenSSH before 9.4, such as Debian 12 and
