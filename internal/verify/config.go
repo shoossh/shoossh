@@ -2,6 +2,7 @@ package verify
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -337,6 +338,9 @@ func ParseConfig(r io.Reader) (*Config, error) {
 		return nil, err
 	}
 
+	if c.Tenant == "" {
+		return nil, errors.New("no tenant is set, so shoossh isn't set up on this host: run 'sudo dpkg-reconfigure shoossh-verifier', or add the tenant line")
+	}
 	if !tenantRE.MatchString(c.Tenant) {
 		return nil, fmt.Errorf("tenant must be the directory (tenant) ID, a GUID; got %q", c.Tenant)
 	}

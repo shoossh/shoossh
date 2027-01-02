@@ -16,7 +16,7 @@ configure|abort-upgrade|abort-deconfigure|abort-remove)
 		else
 			echo "shoossh-sshd-test: the test sshd didn't start; see: journalctl -u shoossh-sshd-test" >&2
 		fi
-		if [ ! -r /etc/shoossh/verifier.conf ]; then
+		if ! grep -Eqs '^[[:space:]]*tenant[[:space:]]' /etc/shoossh/verifier.conf; then
 			echo "shoossh-sshd-test: shoossh isn't configured yet, so logins will be refused; run 'dpkg-reconfigure shoossh-verifier'." >&2
 		fi
 	fi

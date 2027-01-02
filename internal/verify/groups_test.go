@@ -1,6 +1,8 @@
 package verify
 
 import (
+	"os"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -66,5 +68,25 @@ func TestGroupGrants(t *testing.T) {
 	f.v.UserRules = []UserRule{m, strict}
 	if _, err := f.check("alice", c); err == nil || !strings.Contains(err.Error(), "privileged") {
 		t.Errorf("a plain grant got round the group's privilege=required: %v", err)
+	}
+}
+
+// The example the package installs turns nothing on as it is, and is valid
+// with every setting uncommented, so what its comments say exists.
+func TestExampleConfig(t *testing.T) {
+	b, err := os.ReadFile("../../debian/verifier.conf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ParseConfig(strings.NewReader(string(b))); err == nil || !strings.Contains(err.Error(), "isn't set up") {
+		t.Errorf("as shipped: %v", err)
+	}
+	on := regexp.MustCompile(`(?m)^#([a-z])`).ReplaceAllString(string(b), "$1")
+	c, err := ParseConfig(strings.NewReader(on))
+	if err != nil {
+		t.Fatalf("uncommented: %v", err)
+	}
+	if len(c.Audiences) != 2 || len(c.Clients) != 1 || c.GECOSUIDs == nil || len(c.PrivilegedServices) != 2 || len(c.Warnings) != 0 {
+		t.Errorf("uncommented: %+v", c)
 	}
 }

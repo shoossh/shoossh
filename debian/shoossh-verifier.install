@@ -2,3 +2,4 @@ debian/.build/root/usr/bin/shoossh-verifier usr/bin/
 debian/sudoers.d/shoossh etc/sudoers.d/
 debian/sshd-banner etc/shoossh/
 debian/identities.conf etc/shoossh/authorized_identities.d/
+debian/verifier.conf usr/share/shoossh-verifier/

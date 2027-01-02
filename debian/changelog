@@ -1,3 +1,13 @@
+shoossh (0.5.1) unstable; urgency=medium
+
+  * shoossh-verifier puts an example /etc/shoossh/verifier.conf in place
+    where there is none. Its comments explain every setting, and it turns
+    nothing on: shoossh approves nothing until it's set up. An existing file
+    is left alone. Setting shoossh up replaces the example.
+  * Another package can displace verifier.conf with dpkg-divert.
+
+ -- David Cureton <david.cureton@dcureton.com>  Sat, 02 Jan 2027 11:40:06 +1100
+
 shoossh (0.5.0) unstable; urgency=medium
 
   * A grant can name a Unix group, as %group, in place of a person: in allow

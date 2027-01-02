@@ -14,6 +14,13 @@ DROPIN=$SSHD_DIR/shoossh.conf
 BANNER=$CONF_DIR/sshd-banner
 MARKER="# Managed by shoossh-verifier"
 GRANTS=/etc/shoossh/authorized_identities.d
+# Every setting explained, and all off: in place until shoossh is set up.
+EXAMPLE=/usr/share/shoossh-verifier/verifier.conf
+
+# in_use: whether the configuration sets anything; the example doesn't.
+in_use() {
+	grep -Eqs '^[[:space:]]*[^#[:space:]]' "$CONF"
+}
 
 # write_config FILE: the verifier configuration from the debconf answers.
 write_config() {
@@ -185,7 +192,7 @@ log_warning() {
 # that others than root can write to. This only reports: putting it right is
 # the administrator's decision.
 warn_config() {
-	[ -e "$CONF" ] || [ -L "$CONF" ] || return 0
+	in_use || return 0
 	if ! problem=$("$VERIFIER" verify --check-config --config "$CONF" 2>&1); then
 		problem=$(echo "$problem" | tr '\n' ' ')
 		log_warning "shoossh refuses every login and sudo approval: $problem"
@@ -242,6 +249,9 @@ configure)
 	# Create the folder if it's missing, but never change its owner or
 	# permissions: that's for the administrator. warn_config reports them.
 	[ -e "$CONF_DIR" ] || install -d -o root -g root -m 755 "$CONF_DIR"
+	if [ ! -e "$CONF" ] && [ ! -L "$CONF" ]; then
+		install -o root -g root -m 644 "$EXAMPLE" "$CONF"
+	fi
 	if [ ! -e "$LOG" ]; then
 		install -o shoossh -g adm -m 640 /dev/null "$LOG"
 	fi
@@ -276,8 +286,13 @@ configure)
 		exit 0
 	fi
 	# ucf keeps an administrator's changes: if the file was edited by hand,
-	# it asks before replacing it.
-	ucf --debconf-ok "$new" "$CONF"
+	# it asks before replacing it. The example, which sets nothing, is just
+	# replaced.
+	if in_use; then
+		ucf --debconf-ok "$new" "$CONF"
+	else
+		UCF_FORCE_CONFFNEW=1 ucf --debconf-ok "$new" "$CONF"
+	fi
 	ucfr shoossh-verifier "$CONF"
 	warn_config
 

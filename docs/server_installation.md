@@ -51,7 +51,7 @@ It asks about the server:
 It then:
 
 - creates the `shoossh` system user and the `shoossh-users` group;
-- writes `/etc/shoossh/verifier.conf`, after checking it;
+- writes `/etc/shoossh/verifier.conf`, after checking it. Until then that file is an example that explains every setting and turns nothing on (also in `/usr/share/shoossh-verifier/`);
 - installs a sudo rule that lets the verifier read users' grant files as root, with a command that does only that;
 - adds `/etc/ssh/sshd_config.d/shoossh.conf` and reloads `sshd`, if you said yes. If `sshd` already has an `AuthorizedKeysCommand`, it leaves `sshd` alone and says so.
 
