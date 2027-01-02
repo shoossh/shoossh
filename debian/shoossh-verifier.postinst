@@ -22,6 +22,12 @@ in_use() {
 	grep -Eqs '^[[:space:]]*[^#[:space:]]' "$CONF"
 }
 
+# displaced: whether another package supplies the configuration, in place of
+# this one's (dpkg-divert, config-package-dev). Then neither is changed here.
+displaced() {
+	[ -n "$(dpkg-divert --listpackage "$CONF")" ]
+}
+
 # write_config FILE: the verifier configuration from the debconf answers.
 write_config() {
 	db_get shoossh-verifier/tenant;        tenant=$RET
@@ -249,7 +255,7 @@ configure)
 	# Create the folder if it's missing, but never change its owner or
 	# permissions: that's for the administrator. warn_config reports them.
 	[ -e "$CONF_DIR" ] || install -d -o root -g root -m 755 "$CONF_DIR"
-	if [ ! -e "$CONF" ] && [ ! -L "$CONF" ]; then
+	if [ ! -e "$CONF" ] && [ ! -L "$CONF" ] && ! displaced; then
 		install -o root -g root -m 644 "$EXAMPLE" "$CONF"
 	fi
 	if [ ! -e "$LOG" ]; then
@@ -259,6 +265,20 @@ configure)
 	# keys, which shoossh downloads again when it needs them.
 	rm -rf "$CACHE" || true
 	install -d -o shoossh -g shoossh -m 750 "$CACHE"
+
+	if displaced; then
+		echo "shoossh-verifier: $CONF comes from $(dpkg-divert --listpackage "$CONF")." >&2
+		warn_config
+		db_get shoossh-verifier/configure_sshd
+		if [ "$RET" = true ] && "$VERIFIER" verify --check-config >/dev/null 2>&1; then
+			configure_sshd
+		else
+			unconfigure_sshd
+		fi
+		warn_old_commands
+		db_stop
+		exit 0
+	fi
 
 	db_get shoossh-verifier/tenant; t=$RET
 	db_get shoossh-verifier/clients

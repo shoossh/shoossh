@@ -201,8 +201,11 @@ func LoadConfig(path string) (*Config, error) {
 
 // safeConfig checks that only root can change or replace the configuration
 // at path: it and its folder must belong to root, not be writable by group
-// or others, and not be symlinks. A file other than the default may belong
-// to self instead, the user running this, to try one out.
+// or others, and not be symlinks. The file alone may be a symlink to another
+// in the same folder, which is then checked instead: config-package-dev
+// makes one when a package displaces the configuration. A file other than
+// the default may belong to self instead, the user running this, to try one
+// out.
 func safeConfig(path string, self int) error {
 	if path == DefaultConfigPath {
 		self = 0
@@ -211,7 +214,11 @@ func safeConfig(path string, self int) error {
 	if self != 0 {
 		uids = append(uids, self)
 	}
-	for _, p := range []string{filepath.Dir(path), path} {
+	dir, file := filepath.Dir(path), path
+	if to, err := os.Readlink(path); err == nil && to == filepath.Base(to) && to != "." && to != ".." {
+		file = filepath.Join(dir, to)
+	}
+	for _, p := range []string{dir, file} {
 		fi, err := os.Lstat(p)
 		if err != nil {
 			return err
@@ -219,7 +226,7 @@ func safeConfig(path string, self int) error {
 		switch {
 		case fi.Mode()&fs.ModeSymlink != 0:
 			return fmt.Errorf("%s is a symlink; not using %s", p, path)
-		case p == path && !fi.Mode().IsRegular():
+		case p == file && !fi.Mode().IsRegular():
 			return fmt.Errorf("%s is not a regular file", p)
 		}
 		if err := owner.Check(fi, uids...); err != nil {

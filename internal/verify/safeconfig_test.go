@@ -28,6 +28,32 @@ func TestLoadConfigUnsafe(t *testing.T) {
 			os.Rename(path, path+".real")
 			os.Symlink(path+".real", path)
 		}, "verifier.conf is a symlink"},
+		"displaced": {func(dir, path string) {
+			os.Rename(path, path+".site")
+			os.Symlink("verifier.conf.site", path)
+		}, ""},
+		"displaced, writable": {func(dir, path string) {
+			os.Rename(path, path+".site")
+			os.Symlink("verifier.conf.site", path)
+			os.Chmod(path+".site", 0o664)
+		}, "verifier.conf.site is writable by group or others"},
+		"displaced, by a link": {func(dir, path string) {
+			os.Rename(path, path+".real")
+			os.Symlink("verifier.conf.real", path+".site")
+			os.Symlink("verifier.conf.site", path)
+		}, "verifier.conf.site is a symlink"},
+		"link to another folder": {func(dir, path string) {
+			os.Rename(path, dir+".conf")
+			os.Symlink("../shoossh.conf", path)
+		}, "verifier.conf is a symlink"},
+		"link to the folder above": {func(dir, path string) {
+			os.Remove(path)
+			os.Symlink("..", path)
+		}, "verifier.conf is a symlink"},
+		"dangling": {func(dir, path string) {
+			os.Remove(path)
+			os.Symlink("verifier.conf.site", path)
+		}, "no such file"},
 		"symlinked folder": {func(dir, path string) {
 			os.Rename(dir, dir+".real")
 			os.Symlink(dir+".real", dir)

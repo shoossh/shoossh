@@ -1,3 +1,13 @@
+shoossh (0.5.2) unstable; urgency=medium
+
+  * verifier.conf may be a symlink to another file in /etc/shoossh, checked
+    in the same way, so that packages built with config-package-dev can
+    displace it. Symlinks to anywhere else are still refused.
+  * When another package displaces verifier.conf, setting shoossh up changes
+    neither file, and only asks about sshd.
+
+ -- David Cureton <david.cureton@dcureton.com>  Sat, 02 Jan 2027 11:59:15 +1100
+
 shoossh (0.5.1) unstable; urgency=medium
 
   * shoossh-verifier puts an example /etc/shoossh/verifier.conf in place
