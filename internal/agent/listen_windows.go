@@ -122,7 +122,7 @@ func checkServerIsMe(c net.Conn) error {
 		return err
 	}
 	if !windows.EqualSid(them.User.Sid, me.User.Sid) {
-		return fmt.Errorf("served by another user's process (%s), not yours; refusing to use it", them.User.Sid)
+		return fmt.Errorf("served by another user's process (%s), not yours, so shoossh won't use it", them.User.Sid)
 	}
 	return nil
 }

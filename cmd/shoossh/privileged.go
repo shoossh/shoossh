@@ -127,7 +127,7 @@ access.privileged, and asks with a pop-up before each privileged
 request. While privileged access is on, it doesn't ask about your own
 logins. It still asks about requests forwarded from a server, such as sudo
 there, and any that the confirm_logins setting asks about. The
-privileged_requests setting can be "ask" (always ask) or "deny" (refuse).
+privileged_requests setting can be "ask" (always ask) or "deny" (reject).
 
 It switches itself off when the time is up, or when you sign out. With no
 argument it shows whether it's on.`,

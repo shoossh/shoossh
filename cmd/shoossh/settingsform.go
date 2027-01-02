@@ -83,12 +83,12 @@ var (
 	}
 	privilegedList = choiceList{
 		values: []string{settings.PrivilegedAskWhenOff, settings.PrivilegedAsk, settings.PrivilegedDeny},
-		labels: []string{"Ask, unless privileged access is switched on", "Always ask", "Refuse them"},
+		labels: []string{"Ask, unless privileged access is switched on", "Always ask", "Reject them"},
 		def:    settings.PrivilegedDefault,
 	}
 	lockedList = choiceList{
 		values: []string{settings.LockedDeny, settings.LockedAllow},
-		labels: []string{"Refuse logins and hide keys", "Carry on as usual"},
+		labels: []string{"Reject logins and hide keys", "Publish certificates and sign challenges"},
 		def:    settings.LockedDefault,
 	}
 	silentList = choiceList{
@@ -126,9 +126,9 @@ func (l choiceList) choices(selected, inherited string) []settingsChoice {
 
 const confirmHint = "A pop-up asks you to allow a login before shoossh signs it. Forwarded requests come from a server you're logged in to with agent forwarding (ssh -A). PuTTY, WinSCP and ssh before OpenSSH 8.9 don't say whether a request is forwarded."
 
-const privilegedHint = "Privileged requests are logins a server allows only with privileged access, such as root, and sudo without a password. They need the access.privileged role. Each is asked about with a pop-up, unless you've switched privileged access on in the tray, or always asked about, or refused."
+const privilegedHint = "Privileged requests are logins a server allows only with privileged access, such as root, and sudo without a password. They need the access.privileged role. Each is asked about with a pop-up, unless you've switched privileged access on in the tray, or always asked about, or rejected."
 
-const lockedHint = "Refusing stops programs in the background from logging in as you while you're away. Sessions already open carry on."
+const lockedHint = "Rejecting stops programs in the background from logging in as you while you're away. Sessions already open carry on."
 
 const silentHint = "With your Windows sign-in, shoossh keeps nothing that could be stolen and used to sign in again. It needs a computer joined to your organisation, or with your work account added."
 

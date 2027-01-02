@@ -552,7 +552,7 @@ func (t *trayApp) refresh() {
 // The Lock item, while unlocked.
 const (
 	lockTitle = "Lock"
-	lockHint  = "Offer no keys and refuse SSH logins and sudo requests until you unlock"
+	lockHint  = "Offer no keys and reject SSH logins and sudo requests until you unlock"
 )
 
 // maxKeySlots is how many added keys the tray's menu lists.

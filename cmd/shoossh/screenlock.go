@@ -28,7 +28,7 @@ func screenLock(query func() (bool, error), logger *log.Logger) func() bool {
 		lastErr = msg
 		if locked != was {
 			if locked {
-				logger.Printf("this computer is locked: refusing requests for keys until it's unlocked")
+				logger.Printf("this computer is locked: rejecting requests for keys until it's unlocked")
 			} else {
 				logger.Printf("this computer is no longer locked: answering requests for keys")
 			}

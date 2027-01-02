@@ -51,7 +51,7 @@ which sudo lets the shoossh user do, and which does nothing else. Otherwise it p
 the log file named in the configuration.
 
 The configuration file and its folder must belong to root and not be writable
-by anyone else; otherwise every login is refused.
+by anyone else; otherwise every login is rejected.
 
 With --check-config, it only reads the configuration and reports any error.`,
 		Args: func(cmd *cli.Command, args []string) error {

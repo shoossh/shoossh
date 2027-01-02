@@ -59,7 +59,7 @@ Members of `sudo`, `wheel` and `adm` log in as ordinary accounts by default: `su
 **What a privileged request needs.**
 
 - **An Entra app role**, such as `access.privileged`, as well as the grant. It's assigned per person, so it can be time-limited with Privileged Identity Management and withdrawn everywhere at once.
-- **The person's OK.** Their shoossh asks with a pop-up for each request, such as *Log in as root on web1, with privileged access*. When there's a lot to do, they can switch privileged access on in the tray for 15 minutes, 1 hour or 4 hours, and it stops asking until then. Settings, or the organisation's policy, can instead make it always ask, or refuse privileged requests outright.
+- **The person's OK.** Their shoossh asks with a pop-up for each request, such as *Log in as root on web1, with privileged access*. When there's a lot to do, they can switch privileged access on in the tray for 15 minutes, 1 hour or 4 hours, and it stops asking until then. Settings, or the organisation's policy, can instead make it always ask, or reject privileged requests outright.
 
 When shoossh doesn't approve a `sudo` request, `sudo` asks for the password as before. [Installing the server](docs/server_installation.md) covers the server side, and [the shoossh tray](docs/shoossh-tray.md#privileged-access) the person's side. [sudo paths](docs/sudo_paths.md) charts how `sudo` decides.
 

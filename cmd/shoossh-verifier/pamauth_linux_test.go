@@ -48,13 +48,13 @@ func TestCallerAgentSocketChecksTheUser(t *testing.T) {
 	}
 	t.Setenv("SSH_AUTH_SOCK", "")
 	if _, err := callerAgentSocket(os.Getpid(), os.Getuid()); err != nil {
-		t.Errorf("refused a program the user started: %v", err)
+		t.Errorf("rejected a program the user started: %v", err)
 	}
 }
 
 func TestPAMReason(t *testing.T) {
 	for err, want := range map[error]string{
-		fmt.Errorf("%w: …", verify.ErrPrivilegedCertificate):         "shoossh didn't offer a privileged certificate: you need the access.privileged role, and privileged requests not refused in its Settings",
+		fmt.Errorf("%w: …", verify.ErrPrivilegedCertificate):         "shoossh didn't offer a privileged certificate: you need the access.privileged role, and privileged requests not rejected in its Settings",
 		errors.New("sudo needs the access.privileged role, which …"): "sudo without a password needs the access.privileged role",
 		errors.New("no grant lets x log in as y"):                    "",
 	} {

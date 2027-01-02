@@ -138,7 +138,7 @@ func newOpenURLCmd(g *globalFlags) *cli.Command {
 		Long: `Open an ssh://[user@]host[:port] link: Windows runs this when an ssh: link
 is clicked. shoossh checks the link, asks first, then runs OpenSSH's ssh in
 this window, pointed at the shoossh agent. Only the account, host and port
-are taken from the link; anything else makes it refuse the link.`,
+are taken from the link; anything else makes it reject the link.`,
 		Hidden: true,
 		Args:   cli.ExactArgs(1),
 		RunE: func(_ *cli.Command, args []string) error {

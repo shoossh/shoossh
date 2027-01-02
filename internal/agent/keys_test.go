@@ -211,7 +211,7 @@ func TestAddedKeyRefusals(t *testing.T) {
 		t.Error("a destination restriction was accepted, though shoossh can't enforce it")
 	}
 	if keys, _ := c.List(); len(keys) != 1 {
-		t.Error("a refused key was added")
+		t.Error("a rejected key was added")
 	}
 }
 
@@ -252,7 +252,7 @@ func TestAddedKeyConfirm(t *testing.T) {
 	priv2, pub2 := newEd25519(t)
 	_ = c.Add(sshagent.AddedKey{PrivateKey: priv2})
 	if _, err := c.Sign(pub2, loginFor("bob", pub2)); err != nil {
-		t.Errorf("a local request was refused: %v", err)
+		t.Errorf("a local request was rejected: %v", err)
 	}
 	fwd := connClient(t, a)
 	if err := bind(t, fwd, hostKey(t), true, nil); err != nil {

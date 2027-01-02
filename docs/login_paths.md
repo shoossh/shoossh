@@ -2,9 +2,9 @@
 
 This page shows every route by which a person can log in to an account on a shoossh server over SSH, and which settings can stop them at each step. Settings are in `code`.
 
-In the charts, **green** arrows are the ways through that shoossh approves, **red** ones are refusals, and **orange** ones are ways in that bypass shoossh. When shoossh refuses a certificate, only that key fails: sshd moves on to the person's next key, then to its other methods, such as a password, if the server allows them. The login itself is refused only by sshd's own rules, or when nothing is left to try.
+In the charts, **green** arrows are the ways through that shoossh approves, **red** ones are rejections, and **orange** ones are ways in that bypass shoossh. When shoossh rejects a certificate, only that key fails: sshd moves on to the person's next key, then to its other methods, such as a password, if the server allows them. The login itself is rejected only by sshd's own rules, or when nothing is left to try.
 
-`sshd`'s own rules apply first, and anyone they refuse stays refused. For `sudo`, see [sudo paths](sudo_paths.md).
+`sshd`'s own rules apply first, and anyone they reject stays rejected. For `sudo`, see [sudo paths](sudo_paths.md).
 
 ## 1. An SSH login
 
@@ -55,8 +55,8 @@ flowchart TD
     p3 -- no --> next
     final -- fail --> next
 
-    %% Refusals.
-    sshd -- refused --> deny(["Refused"])
+    %% Rejections.
+    sshd -- rejected --> deny(["Rejected"])
     next -- "no keys or methods left" --> deny
 
     classDef stop fill:#fde8e8,stroke:#c53030,color:#000
@@ -75,7 +75,7 @@ flowchart TD
 Notes:
 
 - **SSH's own `authorized_keys` files come first.** sshd checks every file its `AuthorizedKeysFile` setting lists, before it ever asks shoossh: each user's `~/.ssh/authorized_keys`, and any system-wide file, such as `/etc/ssh/authorized_keys/%u`, that the server adds. While any are on, a key listed in one logs in on sshd's say-so alone, bypassing shoossh's checks and its log. Setting `AuthorizedKeysFile none` in `sshd`'s configuration turns off all of them, the system-wide ones included, for every account ([server installation, step 4](server_installation.md#4-turn-off-authorized_keys-optional)).
-- **A refusal by shoossh ends that key, not the login.** If the server still accepts passwords or other keys, the person can get in that way, bypassing shoossh's checks. Turning `authorized_keys` off, and passwords in `sshd_config`, leaves shoossh as the only way in.
+- **A rejection by shoossh ends that key, not the login.** If the server still accepts passwords or other keys, the person can get in that way, bypassing shoossh's checks. Turning `authorized_keys` off, and passwords in `sshd_config`, leaves shoossh as the only way in.
 - **The token is checked first.** The server reads home folders and asks the directory only once the token has passed.
 
 ## 2. Where the identity mappings come from

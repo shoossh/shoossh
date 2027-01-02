@@ -42,7 +42,7 @@ func serveLock(g *globalFlags, a *agent.Agent, logger *log.Logger) {
 	// If the marker can't be read, stay locked rather than guess.
 	if _, err := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) {
 		a.SetUserLock(true)
-		logger.Printf("still locked by the user: refusing requests for keys until unlocked")
+		logger.Printf("still locked by the user: rejecting requests for keys until unlocked")
 	}
 	var mu sync.Mutex // keeps the marker and the agent in step
 	a.HandleExtension(extLock, func(contents []byte) ([]byte, error) {
@@ -56,7 +56,7 @@ func serveLock(g *globalFlags, a *agent.Agent, logger *log.Logger) {
 		if req.Locked != nil && *req.Locked != a.UserLocked() {
 			if *req.Locked {
 				a.SetUserLock(true) // first: it must hold even if the marker fails
-				logger.Printf("locked by the user: refusing requests for keys until unlocked")
+				logger.Printf("locked by the user: rejecting requests for keys until unlocked")
 				if err := os.WriteFile(path, nil, 0o600); err != nil {
 					reply.Error = fmt.Sprintf("locked, but only until shoossh restarts: %v", err)
 				}
@@ -101,7 +101,7 @@ func askLock(g *globalFlags, lock *bool) (bool, error) {
 func newLockCmd(g *globalFlags) *cli.Command {
 	return &cli.Command{
 		Use:   "lock",
-		Short: "Refuse every SSH login and sudo request until unlocked",
+		Short: "Reject every SSH login and sudo request until unlocked",
 		Long: `Lock the running agent (or tray). Until 'shoossh unlock', or Unlock in the
 tray, it offers no keys or certificates, signs nothing and gives out no
 access tokens: for your shoossh certificate, for keys added with ssh-add

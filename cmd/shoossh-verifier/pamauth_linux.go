@@ -161,7 +161,7 @@ func pamReason(service string, err error) string {
 	s := err.Error()
 	switch {
 	case errors.Is(err, verify.ErrPrivilegedCertificate):
-		return "shoossh didn't offer a privileged certificate: you need the access.privileged role, and privileged requests not refused in its Settings"
+		return "shoossh didn't offer a privileged certificate: you need the access.privileged role, and privileged requests not rejected in its Settings"
 	case strings.Contains(s, "role"):
 		return service + " without a password needs the access.privileged role"
 	case strings.Contains(s, "didn't sign"):

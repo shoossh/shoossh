@@ -93,7 +93,7 @@ Conditional Access needs Entra ID P1. Under **Protection → Conditional Access 
 - **Grant:** *Require multifactor authentication*.
 - **Session → Sign-in frequency:** for example 8 to 12 hours.
 
-When the sign-in frequency runs out, Entra refuses to renew the pass, and the shoossh tray app asks the user to sign in again. Windows computers that are joined, or have the work account added, sign in through Windows for each pass, and the browser opens when your policies need more. Sign-in frequency also sets how long a sign-in lasts.
+When the sign-in frequency runs out, Entra rejects the renewal, and the shoossh tray app asks the user to sign in again. Windows computers that are joined, or have the work account added, sign in through Windows for each pass, and the browser opens when your policies need more. Sign-in frequency also sets how long a sign-in lasts.
 
 ## Next
 

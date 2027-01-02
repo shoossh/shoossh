@@ -60,7 +60,7 @@ func TestPrivilegedRequests(t *testing.T) {
 	}
 	answer = false
 	if err := sign(priv, loginData("root", priv)); !errors.Is(err, ErrDenied) && err == nil {
-		t.Errorf("refused at the pop-up but signed")
+		t.Errorf("rejected at the pop-up but signed")
 	}
 	// Signing with the bare key still counts, by the certificate in the
 	// data.

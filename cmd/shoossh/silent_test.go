@@ -219,7 +219,7 @@ func TestSilentHolder(t *testing.T) {
 
 	// Entra wants MFA: say so, and don't ask it every minute.
 	if _, _, err := mainToken(h); !errors.Is(err, agent.ErrSignInRequired) {
-		t.Errorf("refused: %v", err)
+		t.Errorf("rejected: %v", err)
 	}
 	before = n.count()
 	if _, _, err := mainToken(h); !errors.Is(err, agent.ErrSignInRequired) || n.count() != before {

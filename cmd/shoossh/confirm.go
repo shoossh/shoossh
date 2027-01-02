@@ -79,10 +79,10 @@ func keepConfirmMode(ctx context.Context, g *globalFlags, a *agent.Agent, floor 
 		if lr != currentLocked {
 			if lr == settings.LockedAllow {
 				a.SetScreenLock(nil)
-				logger.Printf("while this computer is locked: carrying on as usual")
+				logger.Printf("while this computer is locked: publishing certificates and signing challenges")
 			} else {
 				a.SetScreenLock(screen)
-				logger.Printf("while this computer is locked: refusing logins and hiding keys")
+				logger.Printf("while this computer is locked: rejecting logins and hiding keys")
 			}
 			currentLocked = lr
 		}
@@ -127,7 +127,7 @@ func describePrivileged(m agent.PrivilegedMode) string {
 	case agent.PrivilegedAsk:
 		return "always asked about"
 	case agent.PrivilegedDeny:
-		return "refused"
+		return "rejected"
 	}
 	return "asked about unless privileged access is switched on"
 }
@@ -193,7 +193,7 @@ func bindLogger(logger *log.Logger) func(agent.BindEvent) {
 
 func describeBind(ev agent.BindEvent, names func(ssh.PublicKey) string) string {
 	if ev.Err != nil {
-		return "session-bind refused: " + strings.TrimPrefix(ev.Err.Error(), "agent: ")
+		return "session-bind rejected: " + strings.TrimPrefix(ev.Err.Error(), "agent: ")
 	}
 	what := "logging in to "
 	if ev.Forwarding {
@@ -311,13 +311,13 @@ func signOutcome(ev agent.SignEvent) string {
 	case ev.Asked && ev.Answer.Yes():
 		return "approved in the pop-up, but not signed: " + ev.Err.Error()
 	case ev.Asked && ev.Answer == agent.Denied:
-		return "refused, denied in the pop-up"
+		return "rejected, denied in the pop-up"
 	case ev.Asked && ev.Answer == agent.NoAnswer:
-		return "refused, no answer in the pop-up in time"
+		return "rejected, no answer in the pop-up in time"
 	case ev.Asked:
-		return "refused, the pop-up couldn't be shown"
+		return "rejected, the pop-up couldn't be shown"
 	case ev.Refused != "":
-		return "refused: " + ev.Refused
+		return "rejected: " + ev.Refused
 	}
 	return "not signed: " + ev.Err.Error()
 }

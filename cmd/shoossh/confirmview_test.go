@@ -102,10 +102,10 @@ func TestViewAnswer(t *testing.T) {
 	if got := v.answerYes(true, -1); got != agent.Approved {
 		t.Errorf("nothing selected = %v", got)
 	}
-	if got := countdownText(29*time.Second + time.Millisecond); got != "Refuses in 30 s" {
+	if got := countdownText(29*time.Second + time.Millisecond); got != "Rejects in 30 s" {
 		t.Error(got)
 	}
-	if got := countdownText(-time.Second); got != "Refuses in 0 s" {
+	if got := countdownText(-time.Second); got != "Rejects in 0 s" {
 		t.Error(got)
 	}
 }

@@ -819,7 +819,7 @@ func TestTokenDeniedCarriesClaims(t *testing.T) {
 	_, err := f.check("claude", c)
 	var d *TokenDenied
 	if !errors.As(err, &d) || d.Claims == nil {
-		t.Fatalf("scope refused: %v", err)
+		t.Fatalf("scope rejected: %v", err)
 	}
 	desc := d.Claims.Describe()
 	for _, want := range []string{`scp="SSH.login"`, `roles="access.privileged"`, `oid="` + userOID + `"`} {

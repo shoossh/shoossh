@@ -125,7 +125,7 @@ func TestKeepsShooshKey(t *testing.T) {
 		t.Error("signed for a key the agent doesn't hold")
 	}
 	if err := c.Remove(a.Certificate()); err == nil {
-		t.Error("removing the shoossh certificate should be refused")
+		t.Error("removing the shoossh certificate should be rejected")
 	}
 	if err := c.RemoveAll(); err != nil {
 		t.Errorf("RemoveAll: %v", err)

@@ -191,7 +191,7 @@ func algorithmFor(pub crypto.PublicKey) (jose.SignatureAlgorithm, error) {
 // ErrEndpointRedirect is returned when a token endpoint request is redirected.
 // Following the redirect would resend the authorization code or refresh token
 // to another URL.
-var ErrEndpointRedirect = errors.New("dpop: refusing to follow a redirect from the token endpoint")
+var ErrEndpointRedirect = errors.New("dpop: rejecting a redirect from the token endpoint")
 
 // Transport is an http.RoundTripper that adds a DPoP proof to every POST to the
 // token endpoint and handles the server's nonce challenge (RFC 9449, section

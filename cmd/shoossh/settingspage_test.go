@@ -278,7 +278,7 @@ func TestSettingsPageLocked(t *testing.T) {
 	t.Setenv("SHOOSSH_LOCKED_REQUESTS", "")
 	_, u, dir := newPage(t, "")
 	pu, _ := url.Parse(u)
-	if _, body := get(t, u); !strings.Contains(body, `<option value="" selected>Default: refuse logins and hide keys</option>`) {
+	if _, body := get(t, u); !strings.Contains(body, `<option value="" selected>Default: reject logins and hide keys</option>`) {
 		t.Errorf("default not shown:\n%s", body)
 	}
 	_, body := post(t, u, url.Values{"locked_requests": {"allow"}, "action": {"save"}}, "http://"+pu.Host)

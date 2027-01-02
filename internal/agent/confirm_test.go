@@ -158,7 +158,7 @@ func TestConfirm(t *testing.T) {
 	// Refused: no signature.
 	answer = false
 	if err := sign(local(), "root"); err == nil {
-		t.Error("signed although the user refused")
+		t.Error("signed although the user rejected it")
 	}
 	// No way to ask: refused, not signed.
 	a.SetConfirm(ConfirmAll, nil)
@@ -281,10 +281,10 @@ func TestSignLog(t *testing.T) {
 	// Asked, and refused.
 	answer = false
 	if _, err := c.Sign(cert, loginData("bob", cert)); err == nil {
-		t.Fatal("signed a refused request")
+		t.Fatal("signed a rejected request")
 	}
 	if ev := last(); !errors.Is(ev.Err, ErrDenied) || !ev.Asked || ev.Answer != Denied || ev.Request.User != "bob" {
-		t.Errorf("refused: %+v", ev)
+		t.Errorf("rejected: %+v", ev)
 	}
 
 	// Refused by policy, without asking.

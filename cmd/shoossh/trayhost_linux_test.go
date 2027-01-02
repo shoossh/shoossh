@@ -14,7 +14,7 @@ func TestSingleInstance(t *testing.T) {
 	}
 	release, first := lockTray(path)
 	if !first {
-		t.Fatal("the first tray was refused")
+		t.Fatal("the first tray was rejected")
 	}
 	if _, again := lockTray(path); again {
 		t.Error("a second tray started")
@@ -22,13 +22,13 @@ func TestSingleInstance(t *testing.T) {
 	// Another shoossh directory is another tray.
 	other, ok := lockTray(trayLockPath(run, b))
 	if !ok {
-		t.Error("another directory's tray was refused")
+		t.Error("another directory's tray was rejected")
 	}
 	other()
 	release()
 	release, first = lockTray(path)
 	if !first {
-		t.Error("refused after the first stopped")
+		t.Error("rejected after the first stopped")
 	}
 	release()
 	// Without a runtime directory, the lock is in the shoossh directory.
@@ -37,7 +37,7 @@ func TestSingleInstance(t *testing.T) {
 	}
 	// A lock that can't be made doesn't stop the tray.
 	if _, ok := lockTray(filepath.Join(run, "none", "x")); !ok {
-		t.Error("refused without a lock file")
+		t.Error("rejected without a lock file")
 	}
 }
 

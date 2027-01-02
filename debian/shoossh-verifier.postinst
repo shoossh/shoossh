@@ -176,7 +176,7 @@ warn_config() {
 	in_use || return 0
 	if ! problem=$("$VERIFIER" verify --check-config --config "$CONF" 2>&1); then
 		problem=$(echo "$problem" | tr '\n' ' ')
-		log_warning "shoossh refuses every login and sudo approval: $problem"
+		log_warning "shoossh rejects every login and sudo approval: $problem"
 		db_subst shoossh-verifier/config_refused reason "$problem"
 		db_fset shoossh-verifier/config_refused seen false
 		db_input critical shoossh-verifier/config_refused || true
@@ -265,7 +265,7 @@ configure)
 	db_get shoossh-verifier/tenant; t=$RET
 	db_get shoossh-verifier/clients
 	if [ -z "$t" ] || [ -z "$(echo "$RET" | tr -d '[:space:]')" ]; then
-		echo "shoossh-verifier: shoossh needs your Entra IDs, and refuses its logins until then." >&2
+		echo "shoossh-verifier: shoossh needs your Entra IDs, and rejects its logins until then." >&2
 		echo "Run 'sudo dpkg-reconfigure shoossh-verifier', or fill in $CONF." >&2
 		apply_sshd
 		warn_config

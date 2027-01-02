@@ -260,7 +260,7 @@ func (c *conn) Extension(name string, contents []byte) ([]byte, error) {
 		}
 		reply, err := c.Agent.Extension(name, contents)
 		if errors.Is(err, ErrScreenLocked) || errors.Is(err, ErrHeld) { // the PAM certificates: nothing else gives these
-			c.Agent.tell("PAM certificates requested, but refused: %s", whyHeld(err))
+			c.Agent.tell("PAM certificates requested, but rejected: %s", whyHeld(err))
 		}
 		return reply, err
 	}

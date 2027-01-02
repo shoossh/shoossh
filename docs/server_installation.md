@@ -223,7 +223,7 @@ Every login decision is written to `/var/log/shoossh.log`:
 | `DENY` naming a role | the person lacks a role the server requires; assign it in Entra, and it applies within the hour |
 | nothing in `shoossh.log` | `sshd` may be set to ask something else: check `/etc/ssh/sshd_config.d/shoossh.conf`, and `sudo sshd -T \| grep authorizedkeyscommand` |
 | a key in `authorized_keys` still works | that's expected unless step 4 is done |
-| `sudo` still asks for a password, with `PAM DENY` in the log | the reason is given: usually the role is missing, or the pop-up was refused |
+| `sudo` still asks for a password, with `PAM DENY` in the log | the reason is given: usually the role is missing, or the pop-up was rejected |
 | `sudo` still asks for a password, with nothing in the log | no agent reached `sudo`: connect with `ssh -A`, and check `SSH_AUTH_SOCK` is set in that shell |
 
 ## Removing it

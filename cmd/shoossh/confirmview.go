@@ -170,7 +170,7 @@ func (v askView) answerYes(remember bool, selected int) agent.Answer {
 
 // countdownText says how long is left to answer, in whole seconds.
 func countdownText(left time.Duration) string {
-	return fmt.Sprintf("Refuses in %d s", max(0, int((left+time.Second-1)/time.Second)))
+	return fmt.Sprintf("Rejects in %d s", max(0, int((left+time.Second-1)/time.Second)))
 }
 
 // askFont is one of the pop-up's fonts.

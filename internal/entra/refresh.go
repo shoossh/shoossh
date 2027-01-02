@@ -61,7 +61,7 @@ func Unseal(b []byte) (RefreshToken, error) {
 func (r RefreshToken) CheckSecure() error {
 	u, err := url.Parse(r.endpoint)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
-		return fmt.Errorf("refusing a refresh token from %q: it isn't an https address", r.endpoint)
+		return fmt.Errorf("rejecting a refresh token from %q: it isn't an https address", r.endpoint)
 	}
 	return nil
 }
@@ -78,7 +78,7 @@ func (o onlyTo) RoundTrip(r *http.Request) (*http.Response, error) {
 		if r.Body != nil {
 			r.Body.Close()
 		}
-		return nil, fmt.Errorf("refusing to send the refresh token to %s://%s: it came from %s", r.URL.Scheme, r.URL.Host, o.endpoint)
+		return nil, fmt.Errorf("not sending the refresh token to %s://%s: it came from %s", r.URL.Scheme, r.URL.Host, o.endpoint)
 	}
 	return o.base.RoundTrip(r)
 }

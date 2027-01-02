@@ -28,12 +28,12 @@ Windows Registry Editor Version 5.00
 ;   ask-when-off  ask, except for the person's own logins while they have
 ;                 privileged access switched on (default)
 ;   ask           always ask
-;   deny          refuse them all
+;   deny          reject them all
 ;"PrivilegedRequests"="ask-when-off"
 
 ; LockedRequests: while the computer's screen is locked.
-;   deny   refuse logins and hide keys (default)
-;   allow  carry on as usual, for long unattended jobs
+;   deny   reject logins and hide keys (default)
+;   allow  publish certificates and sign challenges
 ;"LockedRequests"="deny"
 
 ; SilentSignIn: sign in with the person's Windows sign-in.

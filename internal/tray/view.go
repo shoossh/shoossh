@@ -137,7 +137,7 @@ func (v View) SigningInSilently() View {
 func (v View) Locked() View {
 	v.Kind = KindLocked
 	v.Detail, v.DetailDot = v.Headline, v.HeadlineDot
-	v.Headline, v.HeadlineDot, v.HeadlineBold = "Locked: refusing SSH logins and sudo", DotOff, true
+	v.Headline, v.HeadlineDot, v.HeadlineBold = "Locked: rejecting SSH logins and sudo", DotOff, true
 	v.brief = v.Headline
 	v.setTooltip()
 	return v

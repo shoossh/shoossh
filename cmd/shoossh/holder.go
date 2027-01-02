@@ -217,7 +217,7 @@ func (h *tokenHolder) token(ctx context.Context, scopes []string, allowUnbound, 
 		// Dead: forget it, so Entra isn't asked again until a new sign-in.
 		h.rt.Destroy()
 		h.rt = nil
-		h.why = "Entra refused the refresh token (" + te.Code + ")"
+		h.why = "Entra rejected the refresh token (" + te.Code + ")"
 		return nil, nil, nil, fmt.Errorf("%w: %v", agent.ErrSignInRequired, err)
 	}
 	if err != nil {

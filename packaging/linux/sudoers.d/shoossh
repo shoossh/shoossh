@@ -4,7 +4,7 @@
 # usually can't read users' home directories. This lets it run one command
 # as root, which reads ~/.shoossh/authorized_identities for the user being
 # logged in as and prints only the grants in it. The command takes one user
-# name, refuses anything else, and does nothing else. sudo clears the
+# name, rejects anything else, and does nothing else. sudo clears the
 # environment (env_reset).
 Cmnd_Alias SHOOSSH_READ_IDENTITIES = /usr/bin/shoossh-verifier read-identities *
 shoossh ALL=(root) NOPASSWD: SHOOSSH_READ_IDENTITIES

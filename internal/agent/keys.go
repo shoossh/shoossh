@@ -381,7 +381,7 @@ func (a *Agent) Unlock(passphrase []byte) error {
 	}
 	if subtle.ConstantTimeCompare(lockHash(a.lockSalt, passphrase), a.lockHash) != 1 {
 		a.mu.Unlock()
-		a.tell("unlock refused: wrong passphrase")
+		a.tell("unlock rejected: wrong passphrase")
 		time.Sleep(unlockDelay)
 		return errors.New("agent: wrong passphrase")
 	}

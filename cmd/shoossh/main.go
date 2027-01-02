@@ -514,7 +514,7 @@ func printAgentStatus(out io.Writer, g *globalFlags) {
 	}
 	fmt.Fprintf(out, "Agent:          %s, on %s (pid %d)\n", st.State, st.Socket, st.PID)
 	if locked, _ := askLock(g, nil); locked {
-		fmt.Fprintln(out, "Locked:         yes, refusing every request ('shoossh unlock' to unlock)")
+		fmt.Fprintln(out, "Locked:         yes, rejecting every request ('shoossh unlock' to unlock)")
 	}
 	if names, _ := agent.PageantPipeNames(); len(names) > 0 {
 		// Compare with the pipe a real Pageant makes, if PuTTY can't find it.

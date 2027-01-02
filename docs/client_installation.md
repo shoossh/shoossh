@@ -48,7 +48,7 @@ The shoossh icon in the notification area turns green when you're signed in and 
 Clicking a link such as `ssh://alice@web1.example.com:2222` opens an OpenSSH connection through shoossh, in a new console window (your default terminal app, such as Windows Terminal).
 
 - **Asks first:** a link can come from any web page, so shoossh always asks "Connect?" before it connects.
-- **Only account, host and port:** shoossh takes these three from the link. It refuses any link with anything else, such as a path, a query, a password, `;fingerprint=` parameters, percent escapes, or unusual characters in the user or host name.
+- **Only account, host and port:** shoossh takes these three from the link. It rejects any link with anything else, such as a path, a query, a password, `;fingerprint=` parameters, percent escapes, or unusual characters in the user or host name.
 - **Needs OpenSSH Client:** shoossh runs Windows' own `ssh.exe`. If it's missing, add **OpenSSH Client** in **Settings → System → Optional features**.
 - **Who opens them:** the installer makes shoossh open `ssh:` links for your account, unless another program already does. `shoossh status` shows which program opens them. `shoossh ssh-links on` takes them over, `shoossh ssh-links off` gives them up. Removing shoossh gives them up too.
 
@@ -195,7 +195,7 @@ An administrator can hand out a small setup file, `shoossh.json`, by email, chat
 
 It can also suggest `confirm_logins`, `privileged_requests`, `locked_requests` and `silent_sign_in`, with the values described under [Confirming logins](#confirming-logins), [Privileged access](#privileged-access) and [While the computer is locked](#while-the-computer-is-locked). It's the same form as `/etc/shoossh/client.json`.
 
-In **Settings**, on the **Directory** tab, **Import…** (Windows) or **Import** (Linux) opens the file, or the person pastes its text into any of the three boxes. shoossh checks every value, fills the boxes in, and saves nothing until the person chooses **Save** or **Save and sign in**. Values set by your organisation's policy stay as they are. A file with a misspelt name or a malformed ID is refused, with the reason.
+In **Settings**, on the **Directory** tab, **Import…** (Windows) or **Import** (Linux) opens the file, or the person pastes its text into any of the three boxes. shoossh checks every value, fills the boxes in, and saves nothing until the person chooses **Save** or **Save and sign in**. Values set by your organisation's policy stay as they are. A file with a misspelt name or a malformed ID is rejected, with the reason.
 
 To make one from a computer that's already set up, choose **Export…** (**Export** on Linux) on the **Directory** tab in Settings. It writes the values on the form, saved or not; where a box is empty, it uses what's in effect instead: your organisation's policy, or the installer's or the environment's value. Options left at their defaults are left out.
 
@@ -213,7 +213,7 @@ This shows who you're signed in as, the agent's state and when the pass is renew
 Identity:       <tenant-id>:<object-id> you@example.com
 ```
 
-Send that line to the server's administrator, or add it to an account's `~/.shoossh/authorized_identities` yourself (see [Granting access](../README.md#granting-access)). Until a server has a grant for you, it refuses your logins.
+Send that line to the server's administrator, or add it to an account's `~/.shoossh/authorized_identities` yourself (see [Granting access](../README.md#granting-access)). Until a server has a grant for you, it rejects your logins.
 
 ## Privileged access
 
@@ -228,7 +228,7 @@ shoossh privileged off
 
 While it's on, shoossh still asks about requests forwarded from a server, such as sudo there. To stop it asking for a while, allow the server for 1 hour in the pop-up, which covers only that server. It also asks about whatever **Ask before each SSH login** covers.
 
-The menu item appears only if you have the role. **Privileged requests** in Settings can also make shoossh always ask (`ask`), or refuse them all (`deny`); the default is `ask-when-off`. Administrators can set it with the `PrivilegedRequests` policy value on Windows, or `privileged_requests` in `/etc/shoossh/client.json` on Linux.
+The menu item appears only if you have the role. **Privileged requests** in Settings can also make shoossh always ask (`ask`), or reject them all (`deny`); the default is `ask-when-off`. Administrators can set it with the `PrivilegedRequests` policy value on Windows, or `privileged_requests` in `/etc/shoossh/client.json` on Linux.
 
 ## Confirming logins
 
@@ -241,16 +241,16 @@ shoossh can ask you with a pop-up before it signs each SSH login. Choose under *
 
 The pop-up names the account, and the server when your `~/.ssh/known_hosts` names it, or else its host key fingerprint. **No** is the default button, and the answer after 30 seconds. Tools that open many connections at once, such as WinSCP or Ansible, ask once per connection.
 
-The pop-up shows the account and the server in bold. On Windows it's a window of shoossh's own. On Linux it uses `zenity` when it's installed, and otherwise the standard `ssh-askpass` dialog, in plain text: install the `zenity` or `ssh-askpass` package. Setting `SSH_ASKPASS`, to `ksshaskpass` for example, picks that program instead. Without either, or without a desktop, logins that need confirming are refused. Every request to sign goes in the agent's log, whether or not you were asked: the account, the server, and whether it was signed. `shoossh agent --confirm all` sets it on the command line. Where your organisation sets it, the Settings page shows it read-only; otherwise the stricter of the setting and `--confirm` applies.
+The pop-up shows the account and the server in bold. On Windows it's a window of shoossh's own. On Linux it uses `zenity` when it's installed, and otherwise the standard `ssh-askpass` dialog, in plain text: install the `zenity` or `ssh-askpass` package. Setting `SSH_ASKPASS`, to `ksshaskpass` for example, picks that program instead. Without either, or without a desktop, logins that need confirming are rejected. Every request to sign goes in the agent's log, whether or not you were asked: the account, the server, and whether it was signed. `shoossh agent --confirm all` sets it on the command line. Where your organisation sets it, the Settings page shows it read-only; otherwise the stricter of the setting and `--confirm` applies.
 
 ## While the computer is locked
 
 While your screen is locked, shoossh offers no keys and signs nothing: not your shoossh pass, not keys added with `ssh-add`, and not sudo requests from servers. SSH sessions already open carry on, and you stay signed in.
 
-This is on by default. If you need logins to work while you're away, such as a long Ansible run or a scheduled backup, set **While this computer is locked** in Settings to **Carry on as usual**. Administrators can set it with the `LockedRequests` policy value on Windows, or `locked_requests` in `/etc/shoossh/client.json` on Linux: `deny` (the default) or `allow`.
+This is the default. To have shoossh answer requests while the screen is locked, set **While this computer is locked** in Settings to **Publish certificates and sign challenges**. Administrators can set it with the `LockedRequests` policy value on Windows, or `locked_requests` in `/etc/shoossh/client.json` on Linux: `deny` (the default) or `allow`.
 
 - **Windows:** a disconnected Remote Desktop session, or one left by switching user, counts as locked too.
-- **Linux:** shoossh asks `systemd-logind`, which GNOME and KDE tell when they lock. It can't see simple screen lockers such as `i3lock`. If you're logged in to a desktop that's locked, shoossh refuses requests from your SSH sessions to that computer as well. Without a desktop, the computer always counts as unlocked.
+- **Linux:** shoossh asks `systemd-logind`, which GNOME and KDE tell when they lock. It can't see simple screen lockers such as `i3lock`. If you're logged in to a desktop that's locked, shoossh rejects requests from your SSH sessions to that computer as well. Without a desktop, the computer always counts as unlocked.
 
 To hold shoossh back at any other time, choose **Lock** in the tray, or run `shoossh lock`. It stays locked until you choose **Unlock** or run `shoossh unlock`; see [Locking shoossh](shoossh-tray.md#locking-shoossh).
 

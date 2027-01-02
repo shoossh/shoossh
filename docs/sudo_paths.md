@@ -2,7 +2,7 @@
 
 This page shows how `sudo` decides on a server with the `shoossh-pam` package, and which settings apply at each step. SSH logins are on their own page: [SSH login paths](login_paths.md).
 
-In the chart, **green** arrows are the ways through that shoossh approves, **red** ones can only end in a refusal, and **orange** ones are ways in that bypass shoossh. Grey arrows hand over to `sudo`'s password prompt, which may still let the person in.
+In the chart, **green** arrows are the ways through that shoossh approves, **red** ones can only end in a rejection, and **orange** ones are ways in that bypass shoossh. Grey arrows hand over to `sudo`'s password prompt, which may still let the person in.
 
 With `shoossh-pam` installed, `sudo` asks shoossh before it asks for the password. When shoossh doesn't approve, `sudo` asks for the password as before.
 
@@ -36,8 +36,8 @@ flowchart TD
     s2 -- no --> pw
     s3 -- no --> pw
 
-    %% Refusals.
-    sudoers -- no --> deny(["Refused"])
+    %% Rejections.
+    sudoers -- no --> deny(["Rejected"])
     pw -- wrong --> deny
 
     classDef stop fill:#fde8e8,stroke:#c53030,color:#000
@@ -64,6 +64,6 @@ The grant checked is for alice's own account: `sudo` decides what alice may run,
 | `gecos_identities`, `gecos_uid_range` | `verifier.conf` | as for an SSH login as the person's own account | off; `UID_MIN`–`UID_MAX` |
 | `tid_oid_match_only` | `verifier.conf` | as for an SSH login as the person's own account | no |
 | `login_group` | `verifier.conf` | as for an SSH login as the person's own account | none |
-| `privileged_requests` | client, or policy | pop-up or refusal for each privileged PAM challenge, such as sudo | `ask-when-off` |
+| `privileged_requests` | client, or policy | pop-up or rejection for each privileged PAM challenge, such as sudo | `ask-when-off` |
 | `locked_requests` | client, or policy | no PAM certificate and no signature while the person's computer is locked | `deny` |
 | `sudoers` | `/etc/sudoers` | before shoossh | sudo's |

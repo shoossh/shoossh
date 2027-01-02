@@ -192,12 +192,12 @@ func TestLoginNoRefresh(t *testing.T) {
 		cfg.Prompt, cfg.NoRefresh = PromptAuto, []string{apiScope, pam}
 		res := login(t, f, cfg, p)
 		if !res.RefreshToken.IsZero() || res.Claims.Subject != "user-sub" || res.IDToken == "" {
-			t.Errorf("refuse %v: %+v", refuse, res)
+			t.Errorf("reject %v: %+v", refuse, res)
 		}
 		for scope, want := range map[string]bool{apiScope: true, pam: !refuse} {
 			tok := res.Tokens[scope]
 			if (tok != nil) != want || want && (!tok.Binding.BoundTo(p.Thumbprint()) || !strings.Contains(tok.Scope, scope)) {
-				t.Errorf("refuse %v: %s: %+v", refuse, scope, tok)
+				t.Errorf("reject %v: %s: %+v", refuse, scope, tok)
 			}
 		}
 	}

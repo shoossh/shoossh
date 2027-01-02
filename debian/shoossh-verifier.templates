@@ -86,7 +86,7 @@ Description: sshd was not configured for shoossh
 
 Template: shoossh-verifier/config_refused
 Type: note
-Description: shoossh refuses every login on this host
+Description: shoossh rejects every login on this host
  shoossh can't use its configuration: ${reason}
  .
  Until this is fixed, shoossh approves no logins and no sudo. Keep a
