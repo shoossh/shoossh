@@ -5,7 +5,7 @@ import (
 	"net/url"
 )
 
-// checkWebURL refuses anything but an absolute http or https URL, so a
+// checkWebURL rejects anything but an absolute http or https URL, so a
 // URL can't make the shell open a file or run a program.
 func checkWebURL(raw string) error {
 	u, err := url.Parse(raw)

@@ -65,7 +65,7 @@ func TestPAMChallengeHostSigned(t *testing.T) {
 			t.Fatalf("byte %d changed, still accepted as signed", i)
 		}
 	}
-	// Keys with no signature, or a signature by another key, are refused.
+	// Keys with no signature, or a signature by another key, are rejected.
 	unsigned := append(c.body([]ssh.PublicKey{host.PublicKey()}), ssh.Marshal(struct{ S []byte }{nil})...)
 	if _, ok := ParsePAMChallenge(unsigned); ok {
 		t.Error("host keys without a signature accepted")

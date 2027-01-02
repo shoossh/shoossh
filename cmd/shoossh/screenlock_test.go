@@ -33,7 +33,7 @@ func TestScreenLockLog(t *testing.T) {
 	step(false, nil, false, 0)
 }
 
-// Unset, the setting refuses.
+// Unset, the setting rejects.
 func TestLockedDefault(t *testing.T) {
 	if lockedList.def != "deny" {
 		t.Errorf("default %q", lockedList.def)

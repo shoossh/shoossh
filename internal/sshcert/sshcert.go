@@ -38,7 +38,7 @@ const Principal = "shoossh"
 // PrivilegedPrincipal is listed as well by the privileged certificate,
 // which shoossh makes only when the token holds the privileged role, and
 // signs with only after asking the person, unless they've switched
-// privileged access on. Hosts refuse logins to privileged accounts
+// privileged access on. Hosts reject logins to privileged accounts
 // without it. The client chooses it, so a host only ever uses it to deny:
 // it narrows the user's own access, never widens it.
 const PrivilegedPrincipal = "shoossh-privileged"

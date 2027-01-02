@@ -297,7 +297,7 @@ func (c *Command) find(name string) *Command {
 	return nil
 }
 
-// NoArgs refuses any argument.
+// NoArgs rejects any argument.
 func NoArgs(cmd *Command, args []string) error {
 	if len(args) > 0 {
 		return fmt.Errorf("unknown command %q for %q", args[0], cmd.CommandPath())

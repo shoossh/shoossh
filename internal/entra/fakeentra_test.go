@@ -33,7 +33,7 @@ type fakeEntra struct {
 	scheme       Scheme // binding the server honours; "" issues bearer tokens
 	requireNonce bool
 	// noRefresh: sign-ins must ask for an API's scope and no refresh token;
-	// refuseNext refuses those with prompt=none.
+	// refuseNext rejects those with prompt=none.
 	noRefresh, refuseNext bool
 
 	mu                 sync.Mutex

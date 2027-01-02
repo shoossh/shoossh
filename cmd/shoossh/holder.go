@@ -152,13 +152,13 @@ func (h *tokenHolder) has() bool {
 
 // accessToken gets an access token for scopes (default: the sign-in's),
 // keeping the rotated refresh token. It returns agent.ErrSignInRequired when
-// there is no refresh token, or Entra refused it.
+// there is no refresh token, or Entra rejected it.
 func (h *tokenHolder) accessToken(ctx context.Context, scopes []string, allowUnbound bool) (*entra.APIToken, *session.Session, crypto.Signer, error) {
 	return h.token(ctx, scopes, allowUnbound, true)
 }
 
 // pamToken gets an access token for the PAM scope. Unlike accessToken, a
-// refusal never makes the agent forget the refresh token: Entra refuses
+// rejection never makes the agent forget the refresh token: Entra rejects
 // a scope the tenant hasn't consented to with the same error as a dead
 // refresh token, and that only means no PAM. Nor is the scope saved as
 // the one to ask for next time.
@@ -482,7 +482,7 @@ func handOver(g *globalFlags, req signInRequest) error {
 	return nil
 }
 
-// olderAgent is added when a running agent refuses a request every agent
+// olderAgent is added when a running agent rejects a request every agent
 // of this version answers.
 const olderAgent = " (if you've just upgraded shoossh, quit the tray or agent and start it again)"
 

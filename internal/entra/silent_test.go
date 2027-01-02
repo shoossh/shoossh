@@ -19,7 +19,7 @@ const proofHeader = "x-ms-RefreshTokenCredential"
 // whoever brings a proof made for the exact address asked, as Entra does.
 type silentEntra struct {
 	*fakeEntra
-	needNonce bool   // refuse proofs without the server's nonce in them
+	needNonce bool   // reject proofs without the server's nonce in them
 	sendRT    bool   // send a refresh token unasked
 	page      string // show this page instead of answering
 	elsewhere string // redirect here instead of answering

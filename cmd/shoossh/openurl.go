@@ -29,7 +29,7 @@ var (
 
 // parseSSHURL reads ssh://[user@]host[:port] (or ssh:[user@]host[:port]),
 // as a web page may link to it. A link comes from whatever page someone
-// is on, so anything beyond the account, host and port is refused rather
+// is on, so anything beyond the account, host and port is rejected rather
 // than ignored: paths, queries, fragments, parameters, passwords, percent
 // escapes, spaces and characters outside printable ASCII. So is a user or
 // host that isn't a plain name, so nothing in a link can become an ssh

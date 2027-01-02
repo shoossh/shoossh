@@ -273,7 +273,7 @@ func TestSettingsPageImportPolicy(t *testing.T) {
 	}
 }
 
-// Refusing while locked is the default, and can be changed on the page.
+// Rejecting while locked is the default, and can be changed on the page.
 func TestSettingsPageLocked(t *testing.T) {
 	t.Setenv("SHOOSSH_LOCKED_REQUESTS", "")
 	_, u, dir := newPage(t, "")

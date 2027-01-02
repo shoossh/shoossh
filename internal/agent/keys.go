@@ -131,7 +131,7 @@ func (a *Agent) isShooshLocked(blob []byte) bool {
 
 // Add implements agent.Agent: ssh-add. Keys stay only in memory.
 // Constraint extensions, such as ssh-add -h's destination restrictions,
-// are refused rather than ignored.
+// are rejected rather than ignored.
 func (a *Agent) Add(k sshagent.AddedKey) error {
 	if len(k.ConstraintExtensions) > 0 {
 		names := make([]string, len(k.ConstraintExtensions))
@@ -352,7 +352,7 @@ func (a *Agent) RemoveAll() error {
 var unlockDelay = time.Second
 
 // Lock implements agent.Agent: ssh-add -x. While locked, the agent offers
-// and signs with no key, the shoossh certificate included, and refuses its
+// and signs with no key, the shoossh certificate included, and rejects its
 // own extensions except signing out.
 func (a *Agent) Lock(passphrase []byte) error {
 	salt := make([]byte, 16)

@@ -188,7 +188,7 @@ func TestSignLogLines(t *testing.T) {
 		{agent.SignEvent{Request: agent.SignRequest{User: "deploy", Login: true, Bound: true, Forwarded: true, Host: web, Via: jump, LoginHostVerified: true}, Asked: true, Answer: agent.Approved},
 			"login as deploy on web1 (" + fp(web) + "), forwarded from " + fp(jump) + ", server proved by session-bind: signed, approved in the pop-up"},
 		{agent.SignEvent{Request: agent.SignRequest{User: "root", Login: true}, Asked: true, Answer: agent.Denied, Err: agent.ErrDenied},
-			"login as root on an unnamed server, not session-bound, so forwarding unknown: rejected, denied in the pop-up"},
+			"login as root on an unnamed server, not session-bound, so forwarding unknown: refused in the pop-up"},
 		{agent.SignEvent{Request: agent.SignRequest{User: "root", Login: true, Bound: true, Host: web, LoginHostVerified: true}, Asked: true, Answer: agent.NoAnswer, Err: agent.ErrDenied},
 			"login as root on web1 (" + fp(web) + "), server proved by session-bind: rejected, no answer in the pop-up in time"},
 		{agent.SignEvent{Request: agent.SignRequest{User: "root", Login: true, Bound: true, Host: web, LoginHostVerified: true}, Asked: true, Err: agent.ErrDenied},

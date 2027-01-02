@@ -60,7 +60,7 @@ func TestPrivilegedRequests(t *testing.T) {
 	}
 	answer = false
 	if err := sign(priv, loginData("root", priv)); !errors.Is(err, ErrDenied) && err == nil {
-		t.Errorf("rejected at the pop-up but signed")
+		t.Errorf("refused at the pop-up but signed")
 	}
 	// Signing with the bare key still counts, by the certificate in the
 	// data.
@@ -93,7 +93,7 @@ func TestPrivilegedRequests(t *testing.T) {
 	if err := sign(priv, loginData("root", priv)); err != nil || len(asked) != 1 || !asked[0].On {
 		t.Errorf("always ask: %v, asked %+v", err, asked)
 	}
-	// Deny: not offered, and refused without asking.
+	// Deny: not offered, and rejected without asking.
 	a.SetPrivileged(PrivilegedDeny, func() bool { return on })
 	asked = nil
 	if keys, _ := connClient(t, a).List(); len(keys) != 1 {
@@ -188,7 +188,7 @@ func TestPAMCertificates(t *testing.T) {
 	if got := list(); len(got) != 1 {
 		t.Errorf("deny: %d PAM certificates", len(got))
 	}
-	// Locked: refused.
+	// Locked: rejected.
 	if err := a.Lock([]byte("x")); err != nil {
 		t.Fatal(err)
 	}
@@ -198,7 +198,7 @@ func TestPAMCertificates(t *testing.T) {
 	if err := a.Unlock([]byte("x")); err != nil {
 		t.Fatal(err)
 	}
-	// Removing them by ssh-add is refused, as for the shoossh certificate.
+	// Removing them by ssh-add is rejected, as for the shoossh certificate.
 	if err := c.Remove(pamCert); err == nil {
 		t.Error("ssh-add -d removed a PAM certificate")
 	}

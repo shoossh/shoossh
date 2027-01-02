@@ -19,7 +19,7 @@ import (
 )
 
 // confirmTimeout is how long a pop-up waits for an answer before it counts
-// as a refusal.
+// as a rejection.
 const confirmTimeout = 30 * time.Second
 
 const confirmTitle = "shoossh: allow this?"
@@ -311,7 +311,7 @@ func signOutcome(ev agent.SignEvent) string {
 	case ev.Asked && ev.Answer.Yes():
 		return "approved in the pop-up, but not signed: " + ev.Err.Error()
 	case ev.Asked && ev.Answer == agent.Denied:
-		return "rejected, denied in the pop-up"
+		return "refused in the pop-up"
 	case ev.Asked && ev.Answer == agent.NoAnswer:
 		return "rejected, no answer in the pop-up in time"
 	case ev.Asked:

@@ -67,7 +67,7 @@ func (r RefreshToken) CheckSecure() error {
 }
 
 // onlyTo is the last check before the network: it passes on requests to one
-// address and refuses any other, whatever made them.
+// address and rejects any other, whatever made them.
 type onlyTo struct {
 	endpoint string
 	base     http.RoundTripper

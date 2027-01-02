@@ -177,7 +177,7 @@ func TestLoginHostAllowance(t *testing.T) {
 	}
 }
 
-// A session-bind whose signature doesn't verify is refused, and logged.
+// A session-bind whose signature doesn't verify is rejected, and logged.
 func TestBindLogRefused(t *testing.T) {
 	a, err := New(newKey(t))
 	if err != nil {

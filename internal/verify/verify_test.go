@@ -289,7 +289,7 @@ func mustSSHKey(t *testing.T, k *ecdsa.PrivateKey) ssh.PublicKey {
 }
 
 // Settings for role names are gone: roles have fixed names. A host that
-// still has one refuses to load, rather than run without it.
+// still has one fails to load, rather than run without it.
 func TestGoneRoleSettings(t *testing.T) {
 	base := "tenant " + tenant + "\naudience " + apiURI + "\n"
 	for _, line := range []string{"require_role x", "privileged_role x", "upn_change_role x", "privileged_principal x"} {
@@ -305,7 +305,7 @@ func TestGoneRoleSettings(t *testing.T) {
 }
 
 // Only <tenant-id>:<object-id> can grant a login: names and roles are
-// refused, and so is a tenant this verifier doesn't accept.
+// rejected, and so is a tenant this verifier doesn't accept.
 func TestGrantsMustBeExplicit(t *testing.T) {
 	base := "tenant " + tenant + "\naudience " + apiURI + "\n"
 	for _, bad := range []string{
@@ -562,7 +562,7 @@ func TestSessionEnvironment(t *testing.T) {
 
 // The certificate names only shoossh's principal, whatever the account:
 // the verifier decides the account. A certificate from an older shoossh,
-// listing accounts instead, is refused with a reason.
+// listing accounts instead, is rejected with a reason.
 func TestCertificatePrincipal(t *testing.T) {
 	f := newFixture(t, "")
 	tok := f.sign(f.v1Claims(), f.entraKey)
@@ -809,7 +809,7 @@ func parseTestConfig(text string) (*Config, error) {
 	return c, nil
 }
 
-// A refusal of a token Entra signed carries its claims, for the log; one
+// A rejection of a token Entra signed carries its claims, for the log; one
 // whose signature doesn't verify carries none.
 func TestTokenDeniedCarriesClaims(t *testing.T) {
 	f := newFixture(t, "")
@@ -827,7 +827,7 @@ func TestTokenDeniedCarriesClaims(t *testing.T) {
 			t.Errorf("describe lacks %s: %s", want, desc)
 		}
 	}
-	// A refusal later on, for the account, carries them too.
+	// A rejection later on, for the account, carries them too.
 	if _, err := f.check("bob", f.v1Claims()); !errors.As(err, &d) {
 		t.Errorf("no grant: %v", err)
 	}

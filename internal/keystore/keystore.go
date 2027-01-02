@@ -62,7 +62,7 @@ func LoadOrCreate(path string) (key crypto.Signer, created bool, err error) {
 	return priv, true, nil
 }
 
-// Load reads an existing key. It refuses a key file that other users can read.
+// Load reads an existing key. It rejects a key file that other users can read.
 func Load(path string) (crypto.Signer, error) {
 	info, err := os.Stat(path)
 	if err != nil {

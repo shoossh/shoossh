@@ -217,9 +217,9 @@ func (a *Agent) privileged() *ssh.Certificate {
 }
 
 // List implements agent.Agent. It offers only current certificates; an
-// expired one is withdrawn rather than offered to be refused. The ordinary
+// expired one is withdrawn rather than offered to be rejected. The ordinary
 // certificate comes first, so ssh tries the privileged one only when a
-// host refuses the ordinary one. Added keys follow. A locked agent, or one
+// host rejects the ordinary one. Added keys follow. A locked agent, or one
 // on a locked computer (SetScreenLock), locked by the user (SetUserLock) or
 // on hold (SetHold), lists nothing.
 func (a *Agent) List() ([]*sshagent.Key, error) {

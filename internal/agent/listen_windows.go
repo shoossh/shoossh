@@ -33,7 +33,7 @@ const controlBase = `\\.\pipe\shoossh-control`
 
 // ControlAddress is the agent's control pipe: for shoossh's own commands
 // and the tray, never in SSH_AUTH_SOCK, so ssh and PuTTY never forward it.
-// Like the agent's pipe, it refuses connections from other computers.
+// Like the agent's pipe, it rejects connections from other computers.
 func ControlAddress(string) string {
 	sid, err := currentSID()
 	if err != nil {
@@ -59,7 +59,7 @@ func Listen(address string) (net.Listener, error) {
 	}
 	// P: protected (no inherited entries). GA: generic all. SY: SYSTEM.
 	// O: the user owns it, even when elevated, whose default owner is
-	// Administrators: PuTTY refuses a Pageant pipe its user doesn't own.
+	// Administrators: PuTTY rejects a Pageant pipe its user doesn't own.
 	sddl := fmt.Sprintf("O:%sD:P(A;;GA;;;%s)(A;;GA;;;SY)", sid, sid)
 	l, err := winio.ListenPipe(address, &winio.PipeConfig{SecurityDescriptor: sddl})
 	if err != nil {

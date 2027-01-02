@@ -25,7 +25,7 @@ func TestParseSSHURL(t *testing.T) {
 }
 
 // A link comes from any web page: everything but a plain account, host
-// and port is refused.
+// and port is rejected.
 func TestParseSSHURLRefuses(t *testing.T) {
 	for _, in := range []string{
 		"", "ssh:", "ssh://", "http://web1", "sshx://web1",

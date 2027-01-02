@@ -64,10 +64,10 @@ func (c *Config) privileged(a *Account) string {
 	return ""
 }
 
-// ErrPrivilegedCertificate is the refusal of an ordinary certificate for a
+// ErrPrivilegedCertificate is the rejection of an ordinary certificate for a
 // login that needs the privileged one. shoossh offers that one second, so
 // ssh usually goes on to it: unless the token lacks the role, or the
-// person's privileged_requests setting refuses them.
+// person's privileged_requests setting rejects them.
 var ErrPrivilegedCertificate = errors.New("needs the privileged certificate")
 
 // checkAccount applies the host's restrictions on which accounts shoossh

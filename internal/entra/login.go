@@ -325,7 +325,7 @@ func withoutRefresh(ctx context.Context, legs []*signInLeg, first *signInTokens,
 			return result, nil
 		case t := <-more:
 			if t == nil || t.Claims.Subject != first.Claims.Subject {
-				continue // refused, or not the same person
+				continue // rejected, or not the same person
 			}
 			if tok, err := t.apiToken(thumbprint); err == nil {
 				result.Tokens[leg.scope] = tok

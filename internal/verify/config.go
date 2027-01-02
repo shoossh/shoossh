@@ -482,7 +482,7 @@ func (r UIDRange) Contains(uid int) bool {
 	return uid >= r.Min && (r.Max == 0 || uid <= r.Max)
 }
 
-// checkTenant refuses a grant for another tenant than the verifier's.
+// checkTenant rejects a grant for another tenant than the verifier's.
 func (c *Config) checkTenant(r Rule) error {
 	if r.Group == "" && r.Identity.Tenant != c.Tenant {
 		return fmt.Errorf("allow %s %s: that identity is in tenant %s, but this verifier only accepts tenant %s", r.Principal, r.Identity, r.Identity.Tenant, c.Tenant)
@@ -491,7 +491,7 @@ func (c *Config) checkTenant(r Rule) error {
 }
 
 // goneDirectives are settings shoossh no longer has, with why: a host
-// that still has one refuses to load rather than run without it.
+// that still has one fails to load rather than run without it.
 var goneDirectives = map[string]string{
 	"privileged_principal": "privileged accounts always need shoossh's privileged certificate",
 	"privileged_role":      "privileged accounts always need the " + sshcert.PrivilegedRole + " role",

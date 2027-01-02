@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// ErrScreenLocked is returned for requests refused because the computer's
+// ErrScreenLocked is returned for requests rejected because the computer's
 // screen is locked.
 var ErrScreenLocked = errors.New("agent: this computer is locked")
 
@@ -30,7 +30,7 @@ func (a *Agent) behindScreenLock() bool {
 	return locked != nil && locked()
 }
 
-// ErrHeld is returned for requests refused because of SetHold or
+// ErrHeld is returned for requests rejected because of SetHold or
 // SetUserLock.
 var ErrHeld = errors.New("agent: not answering")
 

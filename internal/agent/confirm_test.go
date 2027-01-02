@@ -155,18 +155,18 @@ func TestConfirm(t *testing.T) {
 		t.Errorf("other data: %+v, %v", asked, err)
 	}
 
-	// Refused: no signature.
+	// Rejected: no signature.
 	answer = false
 	if err := sign(local(), "root"); err == nil {
-		t.Error("signed although the user rejected it")
+		t.Error("signed although the user refused")
 	}
-	// No way to ask: refused, not signed.
+	// No way to ask: rejected, not signed.
 	a.SetConfirm(ConfirmAll, nil)
 	if err := sign(local(), "root"); err == nil {
 		t.Error("signed with no way to ask")
 	}
 
-	// A forged session-bind is refused, and changes nothing.
+	// A forged session-bind is rejected, and changes nothing.
 	answer = true
 	a.SetConfirm(ConfirmForwardedOrUnspecified, func(r SignRequest) Answer { asked = append(asked, r); return answerOf(answer) })
 	c := connClient(t, a)
@@ -287,7 +287,7 @@ func TestSignLog(t *testing.T) {
 		t.Errorf("rejected: %+v", ev)
 	}
 
-	// Refused by policy, without asking.
+	// Rejected by policy, without asking.
 	a.SetConfirm(ConfirmAll, nil)
 	if _, err := c.Sign(cert, loginData("carol", cert)); err == nil {
 		t.Fatal("signed with no way to ask")

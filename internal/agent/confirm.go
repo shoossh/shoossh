@@ -60,7 +60,7 @@ const (
 	// confirm mode asks about: it mustn't let a server the user forwards to
 	// use their rights unseen.
 	PrivilegedAskWhenOff PrivilegedMode = "ask-when-off"
-	// PrivilegedDeny refuses them, and doesn't offer the privileged
+	// PrivilegedDeny rejects them, and doesn't offer the privileged
 	// certificate at all.
 	PrivilegedDeny PrivilegedMode = "deny"
 )
@@ -224,7 +224,7 @@ type BindEvent struct {
 	Forwarding bool
 	// Hop counts the binds on the connection, from 1.
 	Hop int
-	// Err says why the agent refused it, or is nil.
+	// Err says why the agent rejected it, or is nil.
 	Err error
 }
 
@@ -315,7 +315,7 @@ type SignEvent struct {
 	// Asked: the agent tried to ask the user; Answer: what came of it.
 	Asked  bool
 	Answer Answer
-	// Refused says why the agent refused without asking, or "".
+	// Refused says why the agent rejected it without asking, or "".
 	Refused string
 	// HostAllowed: signed without asking, as the host was allowed.
 	HostAllowed bool

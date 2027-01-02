@@ -102,7 +102,7 @@ func bringToFront(title *uint16, done <-chan struct{}) {
 // forceForeground brings hwnd to the front, which Windows doesn't let a
 // program in the background, such as the tray, do directly: the window
 // would open behind the one in use. Attaching briefly to that window's
-// input lifts the restriction. If Windows still refuses, the window's
+// input lifts the restriction. If Windows still prevents it, the window's
 // taskbar button flashes instead.
 func forceForeground(box uintptr) {
 	fg, _, _ := procGetForegroundWnd.Call()

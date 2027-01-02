@@ -134,7 +134,7 @@ func TestSignInKeptInMemory(t *testing.T) {
 	s := &session.Session{TenantID: "t", ClientID: "c", Scheme: "shr", KeyThumbprint: prover.Thumbprint(),
 		APIScopes: []string{"api://x/ssh.login"}, Account: session.Account{Subject: "sub2", Name: "Bob", Username: "bob@example.com"},
 		Identity: "tid:oid", UPN: "bob@example.com", SignedInAt: time.Now()}
-	// One whose token would go out unencrypted is refused outright.
+	// One whose token would go out unencrypted is rejected outright.
 	if err := handToAgent(g, s, refreshToken(t, "SECRET", "http://idp.example/token")); err == nil {
 		t.Error("accepted a sign-in from an http address")
 	}

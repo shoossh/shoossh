@@ -95,7 +95,7 @@ With --check-config, it only reads the configuration and reports any error.`,
 			case errors.Is(err, verify.ErrNotShoossh):
 				return nil // not ours: let sshd try its other key sources
 			case errors.Is(err, verify.ErrPrivilegedCertificate):
-				// Not a refusal of the person: ssh goes on to the
+				// Not a rejection of the person: ssh goes on to the
 				// privileged certificate, if the agent offers it.
 				logger.Printf("NOTE %s: %v; ssh tries the privileged certificate next, if shoossh offers it%s", who, err, tokenDetails(err))
 				return errors.New("denied")
@@ -239,7 +239,7 @@ func printConfigSummary(out io.Writer, path string, c *verify.Config) {
 	}
 }
 
-// logConfigError logs that a request was refused because the configuration
+// logConfigError logs that a request was rejected because the configuration
 // can't be used. sshd and PAM drop the error itself, and the log it names
 // can't be known, so this goes to the packages' log.
 func logConfigError(stderr io.Writer, configPath, who string, err error) {
@@ -348,7 +348,7 @@ func clientAddress(c string) string {
 	return strconv.Quote(c)
 }
 
-// tokenDetails is what a refused token held, for the log: only for a
+// tokenDetails is what a rejected token held, for the log: only for a
 // token Entra signed, so the log never repeats claims nobody vouched for.
 func tokenDetails(err error) string {
 	var d *verify.TokenDenied

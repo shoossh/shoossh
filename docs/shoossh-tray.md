@@ -120,7 +120,7 @@ shoossh can show a pop-up before it signs a login:
 > Account: **root**
 > Server: **web1**, SHA256:…
 
-Choose **Yes** to let it go ahead, or **No** to reject. **No** is the default button, and the answer after 30 seconds. On Windows, the pop-up counts the seconds down, and shows a warning sign for a forwarded request or anything else to be careful of. From the keyboard, press Alt+Y for **Yes**, or Escape for **No**.
+Choose **Yes** to let it go ahead, or **No** to refuse. **No** is the default button, and the answer after 30 seconds. On Windows, the pop-up counts the seconds down, and shows a warning sign for a forwarded request or anything else to be careful of. From the keyboard, press Alt+Y for **Yes**, or Escape for **No**.
 
 When it asks depends on **Ask before each SSH login** in Settings:
 
@@ -146,7 +146,7 @@ The tray's **Allowed hosts** menu lists what you've allowed, and choosing one fo
 
 The tray's log, `tray.log`, records each session binding, such as *session-bind: logging in to web1 (SHA256:…)*, and says for each login whether the server was proved by it.
 
-**A forwarded request you didn't start is a warning sign:** someone on that server may be using your connection to log in elsewhere as you. Reject it, and tell your administrator.
+**A forwarded request you didn't start is a warning sign:** someone on that server may be using your connection to log in elsewhere as you. Refuse it, and tell your administrator.
 
 On Linux, the pop-up needs a desktop and `zenity` or `ssh-askpass`. Without them, logins that need asking are rejected.
 
@@ -162,7 +162,7 @@ or
 
 > Run sudo as alice on web1, without a password.
 
-Choose **Yes** to allow that one request, or **No** to reject it.
+Choose **Yes** to allow that one request, or **No** to refuse it.
 
 To stop it asking for a while, switch privileged access on:
 

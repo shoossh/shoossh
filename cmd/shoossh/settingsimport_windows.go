@@ -117,7 +117,7 @@ func fileDialog(proc *windows.LazyProc, owner windows.HWND, heading, name string
 	return windows.UTF16ToString(buf), true
 }
 
-// readSetupFile reads the chosen file, refusing anything far bigger than
+// readSetupFile reads the chosen file, rejecting anything far bigger than
 // a setup file.
 func readSetupFile(path string) ([]byte, error) {
 	info, err := os.Stat(path)

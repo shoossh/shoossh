@@ -14,8 +14,8 @@ shoossh (0.6.0) unstable; urgency=medium
     place of Settings. Settings is now below it.
   * Settings: the choice to keep working while the computer is locked now
     says what it does, "Publish certificates and sign challenges".
-  * shoossh says "reject" throughout, in place of "refuse", in its windows,
-    commands and logs.
+  * In its windows, commands and logs, shoossh now says that a person
+    refuses a request, and that shoossh or a server rejects one.
 
  -- David Cureton <david.cureton@dcureton.com>  Sat, 02 Jan 2027 18:55:25 +1100
 

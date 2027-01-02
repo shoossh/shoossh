@@ -91,7 +91,7 @@ type Result struct {
 	Scopes []string
 }
 
-// TokenDenied is a refusal of a token whose signature Entra's keys
+// TokenDenied is a rejection of a token whose signature Entra's keys
 // verified, so its claims can be logged: they are what Entra issued, not
 // what anyone sent.
 type TokenDenied struct {
@@ -202,7 +202,7 @@ func (v *Verifier) checkClaims(ctx context.Context, user string, cert *ssh.Certi
 	}
 	// The certificate lists only shoossh's fixed principal; the account is
 	// decided here, below. An older client's certificate lists accounts
-	// instead: sshd would refuse it anyway, so say why.
+	// instead: sshd would reject it anyway, so say why.
 	if !slices.Contains(cert.ValidPrincipals, sshcert.Principal) {
 		return nil, fmt.Errorf("%s's certificate is from an older shoossh (it lists %s, not %q); upgrade shoossh on the client",
 			identity, listOrNone(cert.ValidPrincipals), sshcert.Principal)

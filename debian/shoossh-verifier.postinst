@@ -169,7 +169,7 @@ log_warning() {
 	echo "$(date '+%Y/%m/%d %H:%M:%S') shoossh-verifier: WARNING: $1" >> "$LOG" || true
 }
 
-# warn_config: report a configuration shoossh will refuse to use, such as one
+# warn_config: report a configuration shoossh will reject, such as one
 # that others than root can write to. This only reports: putting it right is
 # the administrator's decision.
 warn_config() {
@@ -216,7 +216,7 @@ unconfigure_sshd() {
 
 # apply_sshd: set sshd up, or undo that, as answered; yes unless told
 # otherwise. This doesn't wait for a valid configuration: until there is one
-# shoossh refuses every login, and sshd's other ways to log in still work.
+# shoossh rejects every login, and sshd's other ways to log in still work.
 apply_sshd() {
 	db_get shoossh-verifier/configure_sshd
 	if [ "$RET" = true ]; then
@@ -272,7 +272,7 @@ configure)
 		exit 0
 	fi
 
-	# In a folder of its own: shoossh refuses a configuration in a folder
+	# In a folder of its own: shoossh rejects a configuration in a folder
 	# others can write to, such as /tmp.
 	newdir=$(mktemp -d)
 	trap 'rm -rf "$newdir"' EXIT

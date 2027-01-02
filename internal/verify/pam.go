@@ -117,7 +117,7 @@ func (v *Verifier) CheckPAM(ctx context.Context, r PAMRequest, a PAMAgent) (*Res
 		if err == nil {
 			return res, nil
 		}
-		// The ordinary certificate's refusal says least: keep the
+		// The ordinary certificate's rejection says least: keep the
 		// privileged one's reason if there is one.
 		if firstErr == nil || errors.Is(firstErr, ErrPrivilegedCertificate) {
 			firstErr = err
@@ -149,7 +149,7 @@ func (v *Verifier) checkPAMCert(ctx context.Context, r PAMRequest, cert *ssh.Cer
 	}
 	sig, err := a.Sign(cert, data)
 	if err != nil {
-		return nil, fmt.Errorf("the agent didn't sign the challenge (%v); it may have been rejected at the pop-up", err)
+		return nil, fmt.Errorf("the agent didn't sign the challenge (%v); it may have been refused at the pop-up", err)
 	}
 	if err := cert.Key.Verify(data, sig); err != nil {
 		return nil, errors.New("the challenge's signature doesn't verify with the certificate's key")

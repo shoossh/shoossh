@@ -19,7 +19,7 @@ import (
 // to can't unlock it.
 const extLock = "lock@shoossh.org"
 
-// errUserLocked refuses access tokens while the agent is locked.
+// errUserLocked rejects access tokens while the agent is locked.
 var errUserLocked = errors.New("shoossh is locked; choose Unlock in the tray, or run 'shoossh unlock'")
 
 // lockPath marks the agent as locked, so that it still is after a restart.

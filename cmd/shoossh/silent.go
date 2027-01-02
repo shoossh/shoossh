@@ -19,7 +19,7 @@ import (
 // Silent sign-in: on a computer whose operating system can vouch for its
 // user (osProofs; only Windows can), the agent gets each access token by
 // signing in afresh without a page, and holds no refresh token. Entra can
-// refuse, such as when it wants MFA: then the user signs in in the browser,
+// reject, such as when it wants MFA: then the user signs in in the browser,
 // which gives the agent one access token per scope, and the agent tries
 // silently again at the next renewal.
 
@@ -29,7 +29,7 @@ const (
 
 	// silentLimit bounds one silent sign-in, redirects and all.
 	silentLimit = time.Minute
-	// silentRetry is how long a refusal stands before the agent asks again
+	// silentRetry is how long a rejection stands before the agent asks again
 	// by itself: unlocking Windows, say, may have satisfied Entra.
 	silentRetry = 15 * time.Minute
 	// silentRecent is how lately the agent must have signed in silently for
@@ -210,7 +210,7 @@ func (h *tokenHolder) adopt(s *session.Session, scopes []string, tok *entra.APIT
 	}
 }
 
-// mayTrySilently reports whether to ask Entra now. A refusal stands for
+// mayTrySilently reports whether to ask Entra now. A rejection stands for
 // silentRetry; with a refresh token to use instead, until the next sign-in.
 func (h *tokenHolder) mayTrySilently() bool {
 	if !silentAllowed(h.g.dir) {
@@ -221,7 +221,7 @@ func (h *tokenHolder) mayTrySilently() bool {
 
 // silentRequest and silentReply are extSilentSignIn's messages.
 type silentRequest struct {
-	// Force asks Entra even if it has just refused: the user asked.
+	// Force asks Entra even if it has just rejected: the user asked.
 	Force bool `json:"force,omitempty"`
 }
 

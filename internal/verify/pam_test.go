@@ -110,12 +110,12 @@ func TestCheckPAMPrivileged(t *testing.T) {
 	if _, err := f.v.CheckPAM(ctx, PAMRequest{Service: "sudo", User: "bob", Host: "web1"}, f.pamAgent(c, true)); err == nil || !strings.Contains(err.Error(), "no grant") {
 		t.Errorf("no grant: %v", err)
 	}
-	// A refusal at the pop-up refuses sudo.
+	// A refusal at the pop-up rejects sudo.
 	a := f.pamAgent(c, true)
 	var asked []agent.SignRequest
 	a.SetConfirm(agent.ConfirmAll, func(r agent.SignRequest) agent.Answer { asked = append(asked, r); return agent.Denied })
 	if _, err := f.v.CheckPAM(ctx, PAMRequest{Service: "sudo", User: "claude", Host: "web1"}, a.Conn()); err == nil || !strings.Contains(err.Error(), "didn't sign") {
-		t.Errorf("rejected at the pop-up: %v", err)
+		t.Errorf("refused at the pop-up: %v", err)
 	}
 	if len(asked) != 1 || !asked[0].PAM || !asked[0].Privileged || asked[0].Host != nil || asked[0].PAMHost != "web1" || asked[0].PAMService != "sudo" || asked[0].User != "claude" {
 		t.Errorf("the pop-up was told: %+v", asked)

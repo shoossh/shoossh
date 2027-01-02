@@ -17,8 +17,8 @@ import (
 
 // The pop-up asking whether to sign: a small window of shoossh's own,
 // showing an askView. It has Yes and No, No by default so a stray Enter
-// refuses; Escape and closing it also refuse, and so does no answer within
-// the time limit, which it counts down. Yes takes a click, Tab and Space,
+// refuses; Escape and closing it also refuse. No answer within the time
+// limit, which it counts down, rejects the request. Yes takes a click, Tab and Space,
 // or Alt+Y: the window comes up over whatever the person is typing in, so
 // a letter alone does nothing.
 

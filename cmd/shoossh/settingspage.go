@@ -131,7 +131,7 @@ func (p *settingsPage) serve(w http.ResponseWriter, r *http.Request, host, path 
 	h.Set("X-Frame-Options", "DENY")
 	// same-origin, not no-referrer: the secret address still never goes to
 	// another site, but under no-referrer browsers must send "Origin: null"
-	// with the form, which the check below rightly refuses.
+	// with the form, which the check below rightly rejects.
 	h.Set("Referrer-Policy", "same-origin")
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")

@@ -720,7 +720,7 @@ func forwardClicks[T any](ctx context.Context, in <-chan struct{}, out chan<- T,
 
 type privMenu struct{ show, on bool }
 
-// privilegedRefused reports whether the privileged_requests setting refuses
+// privilegedRefused reports whether the privileged_requests setting rejects
 // privileged requests, so switching privileged access on would do nothing.
 func (t *trayApp) privilegedRefused() bool {
 	r, _ := settings.Load(t.g.dir)

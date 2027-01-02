@@ -90,7 +90,7 @@ func TestListenLoopbackFixedPort(t *testing.T) {
 	}
 }
 
-// Configured redirect URIs: lookalike hosts and non-http are refused, and
+// Configured redirect URIs: lookalike hosts and non-http are rejected, and
 // the first free one is used.
 func TestListenFixed(t *testing.T) {
 	for _, bad := range []string{

@@ -220,7 +220,7 @@ func (t *Transport) SetTokenEndpoint(endpoint string) error {
 	return nil
 }
 
-// Client returns an http.Client that uses the transport and refuses redirects
+// Client returns an http.Client that uses the transport and rejects redirects
 // from the token endpoint.
 func (t *Transport) Client() *http.Client {
 	return &http.Client{
