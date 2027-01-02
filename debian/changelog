@@ -1,3 +1,11 @@
+shoossh (0.6.1) unstable; urgency=medium
+
+  * sudo, and other PAM services, find the shoossh agent on a Linux desktop:
+    when SSH_AUTH_SOCK isn't set, or names another agent such as GNOME's
+    keyring, they ask the person's own shoossh agent on that computer.
+
+ -- David Cureton <david.cureton@dcureton.com>  Sat, 02 Jan 2027 20:10:00 +1100
+
 shoossh (0.6.0) unstable; urgency=medium
 
   * Lock and Unlock in the tray's menu, and 'shoossh lock' and 'shoossh

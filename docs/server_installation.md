@@ -176,7 +176,7 @@ The `shoossh-pam` package lets sudo accept a shoossh pass instead of the account
 sudo apt install ./shoossh-pam_<version>_all.deb
 ```
 
-When someone runs `sudo`, shoossh asks the SSH agent they're using, either forwarded with `ssh -A` or local, for its shoossh certificate. It approves only if all of these hold:
+When someone runs `sudo`, shoossh asks the SSH agent they're using (`SSH_AUTH_SOCK`), forwarded with `ssh -A` or local, for its shoossh certificate. If that isn't a shoossh agent, such as GNOME's keyring on a desktop, it asks their own shoossh agent on that computer, the tray. It approves only if all of these hold:
 
 - the certificate passes every check an SSH login to the same account would: Entra's signature, tenant, audience, expiry, key binding and a grant;
 - it's their privileged certificate, which lists `shoossh-privileged`;
@@ -224,7 +224,8 @@ Every login decision is written to `/var/log/shoossh.log`:
 | nothing in `shoossh.log` | `sshd` may be set to ask something else: check `/etc/ssh/sshd_config.d/shoossh.conf`, and `sudo sshd -T \| grep authorizedkeyscommand` |
 | a key in `authorized_keys` still works | that's expected unless step 4 is done |
 | `sudo` still asks for a password, with `PAM DENY` in the log | the reason is given: usually the role is missing, or the person refused it in the pop-up |
-| `sudo` still asks for a password, with nothing in the log | no agent reached `sudo`: connect with `ssh -A`, and check `SSH_AUTH_SOCK` is set in that shell |
+| `sudo` still asks for a password, with nothing in the log | `sudo` found no agent: connect with `ssh -A`, or on a desktop, start the shoossh tray there |
+| the same, with `the SSH agent isn't shoossh` in the log | the agent `sudo` found belongs to another program: start the shoossh tray, or connect with `ssh -A` from a computer running it |
 
 ## Removing it
 

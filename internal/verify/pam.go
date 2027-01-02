@@ -24,6 +24,11 @@ type PAMAgent interface {
 	Sign(key ssh.PublicKey, data []byte) (*ssh.Signature, error)
 }
 
+// ErrAgentNotShoossh is returned by CheckPAM for an agent that doesn't
+// answer the extension that lists the PAM certificates: it isn't shoossh.
+// It wasn't asked to sign anything, so another agent can be tried.
+var ErrAgentNotShoossh = errors.New("the SSH agent isn't shoossh, or is too old to answer PAM challenges")
+
 // agentSuccess is SSH_AGENT_SUCCESS, which starts an extension's reply.
 const agentSuccess = 6
 
@@ -31,13 +36,13 @@ const agentSuccess = 6
 func pamCertificates(a PAMAgent) ([]*ssh.Certificate, error) {
 	reply, err := a.Extension(sshcert.PAMCertificatesExtension, nil)
 	if errors.Is(err, sshagent.ErrExtensionUnsupported) {
-		return nil, errors.New("the SSH agent isn't shoossh, or is too old to answer PAM challenges")
+		return nil, ErrAgentNotShoossh
 	}
 	if err != nil {
 		return nil, fmt.Errorf("the SSH agent: %w", err)
 	}
 	if len(reply) == 0 || reply[0] != agentSuccess {
-		return nil, errors.New("the SSH agent gave an unexpected reply")
+		return nil, fmt.Errorf("%w: it gave an unexpected reply", ErrAgentNotShoossh)
 	}
 	certs, err := sshcert.ParseCertificates(reply[1:])
 	if err != nil {
