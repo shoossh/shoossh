@@ -8,7 +8,6 @@ import (
 	"testing"
 	"time"
 	"unicode/utf16"
-	"unicode/utf8"
 
 	"github.com/shoossh/shoossh/internal/agent"
 )
@@ -43,7 +42,7 @@ func TestDescribe(t *testing.T) {
 		if !strings.Contains(v.Headline+" "+v.Detail, c.want) {
 			t.Errorf("%s: %q / %q doesn't mention %q", c.name, v.Headline, v.Detail, c.want)
 		}
-		if !strings.HasPrefix(v.Tooltip, "shoossh: ") || tipLen(v) > maxTooltip {
+		if v.Tooltip == "" || strings.Contains(v.Tooltip, "shoossh: ") || tipLen(v) > maxTooltip {
 			t.Errorf("%s: tooltip %q", c.name, v.Tooltip)
 		}
 	}
@@ -52,27 +51,38 @@ func TestDescribe(t *testing.T) {
 // tipLen is the tooltip's length as Windows counts it.
 func tipLen(v View) int { return len(utf16.Encode([]rune(v.Tooltip))) }
 
-// The tooltip fits Windows' limit: everything for an ordinary account,
-// and for a long one only the account is cut.
-func TestTooltipFitsWindowsLimit(t *testing.T) {
-	now := time.Date(2027, 1, 2, 10, 0, 0, 0, time.Local)
-	for _, state := range []agent.State{agent.StateOK, agent.StateRetrying} {
-		st := &agent.Status{State: state, Identity: "christopher.longlastname@example.com",
-			CertExpires: now.Add(70 * time.Minute), NextAttempt: now.Add(50 * time.Minute), PrivilegedUntil: now.Add(45 * time.Minute)}
-		for name, v := range map[string]View{"": Describe(st, true, now), "locked": Describe(st, true, now).Locked()} {
-			if tipLen(v) > maxTooltip || !strings.Contains(v.Tooltip, "\nPrivileged access until 10:45 am\n") ||
-				!strings.HasSuffix(v.Tooltip, "\n"+st.Identity) || (name == "" && !strings.Contains(v.Tooltip, "ertificate until 11:10 am\n")) {
-				t.Errorf("%v %s: %d: %q", state, name, tipLen(v), v.Tooltip)
+// Every tooltip fits whole, with the longest times, whatever the state; the
+// account is whole or left out.
+func TestTooltipFits(t *testing.T) {
+	now := time.Date(2027, 1, 2, 10, 50, 0, 0, time.Local)
+	at := func(m int) time.Time { return now.Add(time.Duration(m) * time.Minute) }
+	for _, state := range []agent.State{agent.StateStarting, agent.StateOK, agent.StateRetrying, agent.StateSignInRequired, agent.StateSignedOut} {
+		for _, expires := range []int{70, -1} {
+			for _, privileged := range []bool{false, true} {
+				for _, account := range []string{"", "al@ex.com", "firstname.lastname@example.com", strings.Repeat("é", 200)} {
+					st := &agent.Status{State: state, Identity: account, CertExpires: at(expires), NextAttempt: at(75)}
+					if privileged {
+						st.PrivilegedUntil = at(80)
+					}
+					v := Describe(st, true, now)
+					for _, v := range []View{v, v.Locked(), v.SigningIn(at(75)), v.SigningInSilently(), Describe(nil, false, now)} {
+						if strings.Contains(v.Tooltip, "…") || v.Tooltip == "" || tipLen(v) > maxTooltip {
+							t.Errorf("%s: %d: %q", state, tipLen(v), v.Tooltip)
+						}
+						if v.Privileged != "" && !strings.Contains(v.Tooltip, "\nPrivileged until 12:10 pm") {
+							t.Errorf("%s: privileged access not shown: %q", state, v.Tooltip)
+						}
+					}
+				}
 			}
 		}
-		for _, long := range []string{"é", "😀"} {
-			st.Identity = strings.Repeat(long, 150)
-			v := Describe(st, true, now)
-			if n := tipLen(v); n > maxTooltip || n < maxTooltip-1 || !utf8.ValidString(v.Tooltip) || !strings.HasSuffix(v.Tooltip, long+"…") ||
-				!strings.Contains(v.Tooltip, "ertificate until 11:10 am\nPrivileged access until 10:45 am\n") {
-				t.Errorf("long: %d: %q", n, v.Tooltip)
-			}
-		}
+	}
+	st := &agent.Status{State: agent.StateOK, Identity: "firstname.lastname@example.com", CertExpires: at(70), NextAttempt: at(55)}
+	if v := Describe(st, true, now); v.Tooltip != "Valid until 12:00 pm\nfirstname.lastname@example.com" {
+		t.Errorf("signed in: %q", v.Tooltip)
+	}
+	if got := truncate(strings.Repeat("😀", 10), 9); got != "😀😀😀😀…" {
+		t.Errorf("truncate = %q", got)
 	}
 }
 
@@ -206,7 +216,7 @@ func TestSigningIn(t *testing.T) {
 		if Describe(st, true, now).HeadlineBold {
 			t.Errorf("%v: bold before signing in", st)
 		}
-		if !strings.HasPrefix(v.Tooltip, "shoossh: Finish signing in in your browser\n") ||
+		if !strings.HasPrefix(v.Tooltip, "Finish signing in in your browser") ||
 			strings.Contains(v.Tooltip, "Choose Sign in") || tipLen(v) > maxTooltip {
 			t.Errorf("%v: tooltip %q", st, v.Tooltip)
 		}
@@ -214,7 +224,7 @@ func TestSigningIn(t *testing.T) {
 	// Privileged access stays on show, in the tooltip too.
 	st := &agent.Status{State: agent.StateOK, CertExpires: now.Add(time.Hour), PrivilegedUntil: now.Add(time.Hour)}
 	v := Describe(st, true, now).SigningIn(until)
-	if v.Privileged == "" || !strings.Contains(v.Tooltip, "\nPrivileged access until ") ||
+	if v.Privileged == "" || !strings.Contains(v.Tooltip, "\nPrivileged until ") ||
 		!strings.Contains(v.Tooltip, "Finish signing in in your browser") {
 		t.Errorf("privileged: %q", v.Tooltip)
 	}
@@ -237,7 +247,7 @@ func TestDescribePrivileged(t *testing.T) {
 	st := &agent.Status{State: agent.StateOK, Identity: "alice@example.com",
 		CertExpires: now.Add(10 * time.Minute), NextAttempt: now.Add(10 * time.Minute), PrivilegedUntil: now.Add(10 * time.Minute)}
 	v := Describe(st, true, now)
-	if v.Privileged != "Privileged access on until 10:10 am (0:10 remaining)" || v.Tooltip != "shoossh: Signed in, certificate until 10:10 am\nPrivileged access until 10:10 am\nalice@example.com" {
+	if v.Privileged != "Privileged access on until 10:10 am (0:10 remaining)" || v.Tooltip != "Valid until 10:10 am\nPrivileged until 10:10 am" {
 		t.Errorf("on: %q, tooltip %q", v.Privileged, v.Tooltip)
 	}
 	if v := Describe(st, true, now.Add(10*time.Minute)); v.Privileged != "" {

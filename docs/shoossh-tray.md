@@ -34,7 +34,7 @@ From then on, the tray signs you in by itself each time it starts. On Windows it
 | Grey swoosh | Not running, or signed out |
 | Dark grey padlock | Locked by you: every SSH login and sudo request is rejected |
 
-Hover over the icon for a summary: the state, how long the pass is valid, privileged access if it's on, and who you're signed in as. Right-click it, or click it on Linux, for the menu.
+Hover over the icon for a summary: how long the pass is valid, privileged access if it's on, and who you're signed in as when there's room, or else what needs doing. Right-click it, or click it on Linux, for the menu.
 
 ## The menu
 

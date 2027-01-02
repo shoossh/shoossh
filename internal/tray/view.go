@@ -61,9 +61,10 @@ type View struct {
 	SignedOut bool
 }
 
-// maxTooltip is Windows' limit on a notification-area tooltip, in UTF-16
-// units, less one for the terminating NUL.
-const maxTooltip = 127
+// maxTooltip is the longest tooltip, in UTF-16 units. Windows documents 127,
+// but has been seen to cut shorter ones: 63 is the limit of its first
+// version.
+const maxTooltip = 63
 
 // Describe turns the agent's status into what the tray shows. running says
 // whether an agent is answering; st may be nil before the first status.
@@ -73,7 +74,7 @@ func Describe(st *agent.Status, running bool, now time.Time) View {
 	switch {
 	case !running:
 		v = View{Kind: KindStopped, Headline: "The shoossh agent isn't running", HeadlineDot: DotOff,
-			Detail: "SSH logins with shoossh won't work"}
+			Detail: "SSH logins with shoossh won't work", brief: "The shoossh agent isn't running"}
 	case st == nil || st.State == agent.StateStarting:
 		v = View{Kind: KindBusy, Headline: "Starting", HeadlineDot: DotBusy, Detail: "Getting a certificate"}
 	case st.State == agent.StateSignedOut:
@@ -85,11 +86,11 @@ func Describe(st *agent.Status, running bool, now time.Time) View {
 	case st.State == agent.StateOK && st.CertExpires.After(now):
 		v = View{Kind: KindOK, Headline: signedIn(st), HeadlineDot: DotGood, DetailDot: DotGood, SignedIn: true,
 			Detail: fmt.Sprintf("Certificate valid until %s, renews at %s", clock(st.CertExpires), clock(st.NextAttempt)),
-			brief:  "Signed in, certificate until " + clock(st.CertExpires), account: st.Identity}
+			brief:  "Valid until " + clock(st.CertExpires), account: st.Identity}
 	case st.State == agent.StateRetrying && st.CertExpires.After(now):
 		v = View{Kind: KindBusy, Headline: signedIn(st), HeadlineDot: DotGood, DetailDot: DotBusy, SignedIn: true,
 			Detail:  fmt.Sprintf("Renewal failed, retrying at %s; certificate valid until %s", clock(st.NextAttempt), clock(st.CertExpires)),
-			brief:   "Renewal failed, certificate until " + clock(st.CertExpires),
+			brief:   "Renewal failed, valid until " + clock(st.CertExpires),
 			account: st.Identity}
 	case st.State == agent.StateRetrying:
 		v = View{Kind: KindAttention, Headline: "No certificate", HeadlineDot: DotBad,
@@ -100,7 +101,7 @@ func Describe(st *agent.Status, running bool, now time.Time) View {
 	if running && st != nil && v.SignedIn && st.PrivilegedUntil.After(now) {
 		v.Privileged = "Privileged access on until " + clock(st.PrivilegedUntil) +
 			" (" + Remaining(st.PrivilegedUntil.Sub(now)) + " remaining)"
-		v.privileged = "Privileged access until " + clock(st.PrivilegedUntil)
+		v.privileged = "Privileged until " + clock(st.PrivilegedUntil)
 	}
 	v.setTooltip()
 	return v
@@ -116,7 +117,7 @@ func (v View) SigningIn(until time.Time) View {
 	v.Kind = KindAttention
 	v.Headline, v.HeadlineDot, v.HeadlineBold = "Finish signing in in your browser", DotBad, true
 	v.Detail, v.DetailDot = "Waiting for you there until "+Clock(until), DotOff
-	v.brief, v.account = "", ""
+	v.brief, v.account = v.Headline, ""
 	v.setTooltip()
 	return v
 }
@@ -143,17 +144,19 @@ func (v View) Locked() View {
 	return v
 }
 
-// setTooltip writes the tooltip from the most important line to the least:
-// the account is last, so a long one is what the limit cuts.
+// setTooltip writes the tooltip: what to know first, then privileged
+// access if it's on, then the account if all of it fits. The menu always
+// shows the account.
 func (v *View) setTooltip() {
-	tip := "shoossh: " + v.brief
-	if v.brief == "" {
-		tip = "shoossh: " + v.Headline + "\n" + v.Detail
+	tip := v.brief
+	if tip == "" {
+		tip = v.Headline + "\n" + v.Detail
 	}
-	for _, line := range []string{v.privileged, v.account} {
-		if line != "" {
-			tip += "\n" + line
-		}
+	if v.privileged != "" {
+		tip += "\n" + v.privileged
+	}
+	if with := tip + "\n" + v.account; v.account != "" && truncate(with, maxTooltip) == with {
+		tip = with
 	}
 	v.Tooltip = truncate(tip, maxTooltip)
 }
