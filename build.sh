@@ -4,6 +4,7 @@
 #   - the Debian packages, with dpkg-buildpackage from debian/
 #   - the Windows installer (packaging/windows/build.sh)
 #   - plain Linux binaries, dist/shoossh-<version>-linux-<arch>
+#     and dist/shoossh-verifier-<version>-linux-<arch>
 #   - dist/SHA256SUMS over all of them
 #
 # Usage: ./build.sh [--no-tests] [architecture...]
@@ -86,7 +87,11 @@ for arch in "$@"; do
 	CGO_ENABLED=0 GOOS=linux GOARCH=$goarch go build -trimpath \
 		-ldflags "-s -w -buildid= -X main.version=$VERSION" \
 		-o "dist/shoossh-$VERSION-linux-$arch" ./cmd/shoossh
+	CGO_ENABLED=0 GOOS=linux GOARCH=$goarch go build -trimpath \
+		-ldflags "-s -w -buildid= -X main.version=$VERSION" \
+		-o "dist/shoossh-verifier-$VERSION-linux-$arch" ./cmd/shoossh-verifier
 	echo "dist/shoossh-$VERSION-linux-$arch" | tee -a "$built"
+	echo "dist/shoossh-verifier-$VERSION-linux-$arch" | tee -a "$built"
 done
 
 (cd dist && xargs -n 1 basename < "$built" | xargs sha256sum -- > SHA256SUMS)

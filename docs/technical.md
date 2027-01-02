@@ -21,8 +21,8 @@ Both are one command-line program, `shoossh`.
 |-----------|---------|-------|
 | Sign-in and PoP tokens | `shoossh login`, `shoossh token` | Works against Entra. SHR binds access tokens to the key; Entra ignores DPoP |
 | SSH certificate | `shoossh ssh-cert` | Works with stock OpenSSH |
-| Host verifier | `shoossh verify` | Works with stock `sshd`. Grants are explicit: an Entra user, by tenant ID and object ID, per Unix account, in the host's `authorized_identities.d` or the user's `~/.shoossh/authorized_identities`. Root is allowed like any other account (unit-tested; the end-to-end test logged in as an ordinary user). The sudo helper for private home folders is untested with sudo |
-| sudo (and other PAM services) with a shoossh pass | `shoossh pam-auth` | Packaged as `shoossh-pam`, through `pam_exec`. sudo is a privileged request: needs the privileged role, and the person's OK |
+| Host verifier | `shoossh-verifier verify` | Works with stock `sshd`. Grants are explicit: an Entra user, by tenant ID and object ID, per Unix account, in the host's `authorized_identities.d` or the user's `~/.shoossh/authorized_identities`. Root is allowed like any other account (unit-tested; the end-to-end test logged in as an ordinary user). The sudo helper for private home folders is untested with sudo |
+| sudo (and other PAM services) with a shoossh pass | `shoossh-verifier pam-auth` | Packaged as `shoossh-pam`, through `pam_exec`. sudo is a privileged request: needs the privileged role, and the person's OK |
 | Renewing SSH agent | `shoossh agent` | Works on Linux and Windows, including PuTTY through Pageant's pipe |
 | Tray app | `shoossh tray` | Works on Windows and Linux (StatusNotifierItem); not built for macOS |
 | TPM key | `shoossh login --key-store` | Works on Windows. Falls back to a software key elsewhere |
@@ -303,21 +303,25 @@ On Linux, one tray runs per user and shoossh directory: it holds a lock on `/run
 
 It isn't built for macOS.
 
-**Step 4: install the verifier on the SSH host.** The verifier is the same binary, run by `sshd` as `shoossh verify --connection %C %u %k %t`.
+**Step 4: install the verifier on the SSH host.** The verifier is a program of its own, with none of the client's code, run by `sshd` as `shoossh-verifier verify --connection %C %u %k %t`.
 
 *On Debian and Ubuntu*, build the packages from the `debian/` directory and install them on the host. `dpkg-buildpackage` writes them to the parent folder, versioned from `debian/changelog`. It needs debhelper, config-package-dev and Go 1.26.12 or later (`golang-1.26-go` from trixie-backports), but not root. Add `-B -aarm64` to cross-build. `./build.sh` builds everything a release has (the packages, the Windows installer and Linux binaries) into `dist/`, as the release workflow does:
 
 ```
 sudo apt install debhelper config-package-dev golang-1.26-go/trixie-backports
 dpkg-buildpackage -us -uc -b
-sudo apt install ../shoossh_<version>_amd64.deb ../shoossh-verifier_<version>_all.deb
+sudo apt install ../shoossh-verifier_<version>_amd64.deb
 ```
 
-`shoossh` installs the program as `/usr/bin/shoossh`. `shoossh-verifier` installs without asking anything, and changes nothing until it is configured. `dpkg-reconfigure shoossh-verifier` asks about the host: the Entra tenant ID, the shoossh application (client) ID, the API's audiences (by default `api://<app-id>` and the ID itself, from the application ID), any required app roles, the role that relaxes the UPN check, the login group, the role privileged accounts need, and whether to keep accepting keys in `authorized_keys`. It doesn't ask who may log in: that's up to each account's `~/.shoossh/authorized_identities`, or `allow` lines you add in `/etc/shoossh/authorized_identities.d/` (see below). It checks each answer and asks again if one is invalid. Then it:
+`shoossh-verifier` installs `/usr/bin/shoossh-verifier`, which has the two commands a server needs, `verify` for `sshd` and `pam-auth` for PAM. It doesn't need the `shoossh` package, which is only the client.
+
+**From before 0.5.0,** when both were in `/usr/bin/shoossh`: the packages update the `sshd` and `sudo` settings they manage. `shoossh verify` and `shoossh pam-auth` still work, by running the `shoossh-verifier` beside them, so settings you wrote yourself keep working while `shoossh` stays installed. The package names any it finds, in `/var/log/shoossh.log` too, but doesn't change them. Once they name `shoossh-verifier`, you can remove `shoossh` from a server that nobody signs in from: `sudo apt remove shoossh`.
+
+It installs without asking anything, and changes nothing until it is configured. `dpkg-reconfigure shoossh-verifier` asks about the host: the Entra tenant ID, the shoossh application (client) ID, the API's audiences (by default `api://<app-id>` and the ID itself, from the application ID), any required app roles, the role that relaxes the UPN check, the login group, the role privileged accounts need, and whether to keep accepting keys in `authorized_keys`. It doesn't ask who may log in: that's up to each account's `~/.shoossh/authorized_identities`, or `allow` lines you add in `/etc/shoossh/authorized_identities.d/` (see below). It checks each answer and asks again if one is invalid. Then it:
 
 - creates the `shoossh` system user, the `shoossh-users` group, `/var/cache/shoossh` and `/var/log/shoossh.log` (rotated weekly);
-- installs `/etc/sudoers.d/shoossh`, which lets the verifier run the small `read-identities` helper as root, for users' `authorized_identities` files (see below);
-- writes `/etc/shoossh/verifier.conf`, checked with `shoossh verify --check-config` first. If the check fails, it leaves the file as it was and says which line to fix. If you edit the file by hand, your changes are kept: a later upgrade asks before replacing them, and reconfiguring starts from what's in the file;
+- installs `/etc/sudoers.d/shoossh`, which lets the verifier run its `read-identities` command as root, for users' `authorized_identities` files (see below);
+- writes `/etc/shoossh/verifier.conf`, checked with `shoossh-verifier verify --check-config` first. If the check fails, it leaves the file as it was and says which line to fix. If you edit the file by hand, your changes are kept: a later upgrade asks before replacing them, and reconfiguring starts from what's in the file;
 - adds `/etc/ssh/sshd_config.d/shoossh.conf` (the `AuthorizedKeysCommand`, and `PermitUserEnvironment` for the `SHOOSSH_*` variables) and reloads `sshd`, if you agree. It doesn't add it if `sshd` already has another `AuthorizedKeysCommand`, because `sshd` uses only the first one and this would silently replace it. It removes it again if `sshd -t` rejects the result. Removing the package takes it out.
 - if you choose not to keep `authorized_keys`, adds `AuthorizedKeysFile none` to that file, for every account including root, so shoossh is the only way to log in with a key. `sshd` checks `authorized_keys` before it asks shoossh, so while it's on, a key there gets in without Entra, grants, roles or a log entry. It also adds a login `Banner` saying keys in `authorized_keys` aren't used here, because `sshd` can't explain a refused key itself: the banner is the only text a client sees before logging in. The text is in `/etc/shoossh/sshd-banner`, which you can edit; a banner `sshd` already shows is kept instead. `sshd` uses the first `AuthorizedKeysFile` it reads, so the package checks with `sshd -T` afterwards and says so if another setting still wins. Passwords and other login methods aren't changed. Test shoossh logins first, for example with `shoossh-sshd-test` below, so you don't lock yourself out.
 
@@ -335,7 +339,7 @@ shoossh-verifier shoossh-verifier/authorized_keys boolean false
 
 ```
 sudo debconf-set-selections answers.txt
-sudo DEBIAN_FRONTEND=noninteractive apt install ./dist/shoossh*.deb
+sudo DEBIAN_FRONTEND=noninteractive apt install ./dist/shoossh-verifier_<version>_amd64.deb
 ```
 
 For central grants on every host, install a file of `allow` lines in `/etc/shoossh/authorized_identities.d/`, from your configuration tool or a package of your own. Without a tenant ID, the package installs but configures nothing, and says so. An existing `verifier.conf` takes precedence over preseeded answers. Purging the package removes its configuration, cache and log, but keeps the `shoossh` user, as Debian packages usually do.
@@ -343,24 +347,24 @@ For central grants on every host, install a file of `allow` lines in `/etc/shoos
 **Trying it without risking your access.** `shoossh-sshd-test` runs a second sshd on port 2222 that accepts only shoossh logins, and leaves the main sshd on port 22 alone. Install it alongside `shoossh-verifier`, and answer **No** to "Configure sshd to use the shoossh verifier?", so port 22 isn't changed either:
 
 ```
-sudo apt install ./dist/shoossh_<version>_amd64.deb ./dist/shoossh-verifier_<version>_all.deb ./dist/shoossh-sshd-test_<version>_all.deb
+sudo apt install ./dist/shoossh-verifier_<version>_amd64.deb ./dist/shoossh-sshd-test_<version>_all.deb
 ssh -p 2222 <account>@<host>
 journalctl -u shoossh-sshd-test        # sshd's side of each login
 ```
 
 It runs as the `shoossh-sshd-test` service, with its own `/etc/shoossh/sshd-test.conf`, and reuses the host's SSH host keys. It doesn't read `sshd_config.d`. `authorized_keys` and passwords are off, so a login on port 2222 can only have come through shoossh, and the verifier's log says which rule allowed it. Open port 2222 in the host's firewall if there is one. Once shoossh works, remove `shoossh-sshd-test` and `dpkg-reconfigure shoossh-verifier` to configure the main sshd.
 
-*By hand, on other systems:* `sshd` only runs an `AuthorizedKeysCommand` that root owns, so install it root-owned:
+*By hand, on other systems:* `sshd` only runs an `AuthorizedKeysCommand` that root owns, so install it root-owned. Use the release's `shoossh-verifier-<version>-linux-<arch>`, or `go build ./cmd/shoossh-verifier`:
 
 ```
-sudo install -o root -g root -m 755 shoossh /usr/local/bin/shoossh
+sudo install -o root -g root -m 755 shoossh-verifier-<version>-linux-amd64 /usr/local/bin/shoossh-verifier
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin shoossh
 sudo install -d -o shoossh -m 750 /var/cache/shoossh
 sudo install -d -m 755 /etc/shoossh
 sudo install -o shoossh -m 640 /dev/null /var/log/shoossh.log
 ```
 
-Create `/etc/shoossh/verifier.conf`. It and its folder must be owned by root, not be writable by group or others, and not be symlinks. Otherwise shoossh refuses every login and `sudo` approval, and says why in `/var/log/shoossh.log`, because whoever can change this file decides whose tokens are trusted. `shoossh verify --check-config` checks this too, and the package warns about it on upgrade. Neither changes the owner or permissions: that is left to the administrator. The saved signing keys in the `cache` folder are only used if the folder and file belong to `shoossh` or root, aren't writable by anyone else and aren't symlinks; otherwise shoossh downloads the keys each time and logs why. The package deletes `/var/cache/shoossh` and creates it again each time it is installed, upgraded or reconfigured, so the next login needs to reach Entra. To try out a file elsewhere with `--config`, it and its folder may belong to you instead of root:
+Create `/etc/shoossh/verifier.conf`. It and its folder must be owned by root, not be writable by group or others, and not be symlinks. Otherwise shoossh refuses every login and `sudo` approval, and says why in `/var/log/shoossh.log`, because whoever can change this file decides whose tokens are trusted. `shoossh-verifier verify --check-config` checks this too, and the package warns about it on upgrade. Neither changes the owner or permissions: that is left to the administrator. The saved signing keys in the `cache` folder are only used if the folder and file belong to `shoossh` or root, aren't writable by anyone else and aren't symlinks; otherwise shoossh downloads the keys each time and logs why. The package deletes `/var/cache/shoossh` and creates it again each time it is installed, upgraded or reconfigured, so the next login needs to reach Entra. To try out a file elsewhere with `--config`, it and its folder may belong to you instead of root:
 
 ```
 tenant   <directory-tenant-id>
@@ -382,18 +386,18 @@ log      /var/log/shoossh.log
 cache    /var/cache/shoossh
 ```
 
-For users' own `authorized_identities` files, install the helper and the sudo rule (from `debian/sudoers.d/shoossh`; check it with `visudo -cf` first):
+For users' own `authorized_identities` files, install the sudo rule from `debian/sudoers.d/shoossh`, with the path you installed the program to:
 
 ```
-go build -o read-identities ./cmd/shoossh-read-identities
-sudo install -D -o root -g root -m 755 read-identities /usr/libexec/shoossh/read-identities
-sudo install -o root -g root -m 440 debian/sudoers.d/shoossh /etc/sudoers.d/shoossh
+sed 's,/usr/bin/,/usr/local/bin/,' debian/sudoers.d/shoossh > shoossh.sudoers
+visudo -cf shoossh.sudoers
+sudo install -o root -g root -m 440 shoossh.sudoers /etc/sudoers.d/shoossh
 ```
 
 Then add to `/etc/ssh/sshd_config` and reload `sshd`:
 
 ```
-AuthorizedKeysCommand /usr/local/bin/shoossh verify --connection %C %u %k %t
+AuthorizedKeysCommand /usr/local/bin/shoossh-verifier verify --connection %C %u %k %t
 AuthorizedKeysCommandUser shoossh
 PermitUserEnvironment SHOOSSH_TID,SHOOSSH_OID,SHOOSSH_UPN,SHOOSSH_GRANT,SHOOSSH_UPN_CHANGED
 ```
@@ -431,7 +435,7 @@ allow deploy <tenant-id>:<object-id> bob@example.com
 allow root privilege="required" <tenant-id>:<object-id> alice@example.com
 ```
 
-Only files named `*.conf` are read, in name order; names starting with a dot are skipped, and so are dpkg's leftovers such as `identities.conf.dpkg-old`. The files hold `allow` lines only, and must name the verifier's tenant. The folder and each file must be owned by root and not writable by group or others, and neither may be a symlink. A file that breaks a rule or has an invalid line is skipped whole, and the rest still count: a bad drop-in can't stop logins that other grants allow, and never leaves a grant half read. The log says why on each login, and `shoossh verify --check-config` lists the drop-in grants and the warnings. The log and `SHOOSSH_GRANT` name a drop-in grant by its file and line. `identities_dir <folder>` in `verifier.conf` reads another folder, and `identities_dir none` turns these grants off.
+Only files named `*.conf` are read, in name order; names starting with a dot are skipped, and so are dpkg's leftovers such as `identities.conf.dpkg-old`. The files hold `allow` lines only, and must name the verifier's tenant. The folder and each file must be owned by root and not writable by group or others, and neither may be a symlink. A file that breaks a rule or has an invalid line is skipped whole, and the rest still count: a bad drop-in can't stop logins that other grants allow, and never leaves a grant half read. The log says why on each login, and `shoossh-verifier verify --check-config` lists the drop-in grants and the warnings. The log and `SHOOSSH_GRANT` name a drop-in grant by its file and line. `identities_dir <folder>` in `verifier.conf` reads another folder, and `identities_dir none` turns these grants off.
 
 **Users' own grants.** Like `authorized_keys`, a user can list who may log in as them in `~/.shoossh/authorized_identities` on the host, one identity and UPN per line, with an optional comment after them:
 
@@ -451,7 +455,7 @@ A login through such a grant counts as privileged whatever the account (`privile
 
 The rules are those of `sshd`'s `StrictModes`: the home folder, `.shoossh` and the file must be owned by the user or root and not writable by group or others, and `.shoossh` and the file can't be symlinks. Otherwise the file is ignored, and the log says why. Lines that aren't identities are skipped and reported by line number, without their contents. `authorized_identities no` in `verifier.conf` turns these files off.
 
-The verifier never runs as root; it refuses to. Home folders are often private (`/root` always is), so it reads these files through a separate, small helper, `/usr/libexec/shoossh/read-identities`, which `/etc/sudoers.d/shoossh` lets the `shoossh` user run as root. The helper takes only a user name, looks the user up with `getent`, opens each folder with `O_NOFOLLOW` and checks it on the open file, so nothing can be swapped in between the check and the read, and prints only the valid identity and UPN pairs. It never handles tokens, keys or the network, and the verifier checks its output again. The verifier only runs it, and only looks up the account's uid and groups, once the token has passed every check that needs nothing from the host: its signature, issuer, tenant, audience, expiry, scope and key binding, and any required role. So a certificate carrying a junk token never makes the host run sudo or look anyone up. Without sudo, the verifier reads the file itself, which works when the `shoossh` user can.
+The verifier never runs as root; it refuses to. Home folders are often private (`/root` always is), so it reads these files by running one command of its own as root, `shoossh-verifier read-identities <user>`, which `/etc/sudoers.d/shoossh` lets the `shoossh` user do. The command runs before the rest of the program, without reading the configuration. It takes only a user name, looks the user up with `getent`, opens each folder with `O_NOFOLLOW` and checks it on the open file, so nothing can be swapped in between the check and the read, and prints only the valid identity and UPN pairs. It never handles tokens, keys or the network, and the verifier checks its output again. The verifier only runs it, and only looks up the account's uid and groups, once the token has passed every check that needs nothing from the host: its signature, issuer, tenant, audience, expiry, scope and key binding, and any required role. So a certificate carrying a junk token never makes the host run sudo or look anyone up. Without sudo, the verifier reads the file itself, which works when the `shoossh` user can.
 
 **Grants from the directory (GECOS).** Where accounts come from a directory that publishes Entra users as POSIX accounts, such as entra-ldap, the account itself can say whose it is. With `gecos_identities yes` in `verifier.conf` (off by default), the verifier reads the account's passwd entry with `getent passwd <account>`, and takes a grant from the fifth, "other", subfield of its GECOS field:
 
@@ -462,6 +466,22 @@ alice:x:1001:1001:Alice Example,,,,tid=<tenant-id> oid=<object-id> upn=alice@exa
 The three words can come in any order, among others, which are ignored. Like any grant it needs the identity and the UPN, and the token's UPN must match unless `tid_oid_match_only` lets it off. A mapping that lacks one of them, names one twice, or names another tenant grants nothing, and the log says why. The log and `SHOOSSH_GRANT` name it as `GECOS of alice`. Whoever writes the directory decides who may log in, so turn it on only on hosts that trust it. Only root can change a local account's other subfield (`chfn -o`), and `dpkg-reconfigure shoossh-verifier` keeps these settings. As with the files above, the verifier looks the account up only once the token has passed.
 
 GECOS grants only count for accounts whose uid is in `gecos_uid_range`. By default that's the server's range for ordinary users, `UID_MIN` to `UID_MAX` from `/etc/login.defs` (1000-60000 on Debian), or 1000-59999 where the file doesn't say. So the directory can't grant root, a system account or `nobody`, even if an entry for one carries a mapping. Set the range to the uids the directory hands out to narrow it further, such as `gecos_uid_range 100000-199999`, or `gecos_uid_range 100000-` for no upper limit. An account outside the range keeps its other grants; only the GECOS one is ignored, and the log says so.
+
+**Grants to a group.** With `gecos_identities yes`, a grant can name a Unix group as `%<group>`, in place of the identity and UPN, in an `allow` line or in a user's `authorized_identities`. Options go before it as usual:
+
+```
+allow deploy %developers
+allow root privilege="required" %server-admins
+```
+
+At each login, once the token has passed, the verifier asks `getent group` for the group's members and `getent passwd` for their accounts, and treats each member's GECOS mapping as a grant to the account being logged in to. Everything else is as for a grant that names the person: the UPN is checked, and the strictest option among their grants applies.
+
+- A member counts only if their own GECOS grant would: a complete mapping, for this tenant, and a uid in `gecos_uid_range`. That range is about the members' accounts, not the one being logged in to, so a group can be granted root. Root then still needs the privileged certificate and the `access.privileged` role.
+- Only accounts the group lists count, not those that have it only as their primary group. Where SSSD has `ignore_group_members` set, groups look empty.
+- Whoever can change the group, or the members' GECOS, decides who may log in. Locking a member's local account doesn't stop them; taking them out of the group does, from the next login, or once a cache such as SSSD's has expired.
+- If the group doesn't exist or can't be looked up, its grant is ignored, options included, and the log says why. The person's other grants still count.
+- The log and `SHOOSSH_GRANT` name the file and line, the group and the member, such as `/etc/shoossh/authorized_identities.d/team.conf:3 %developers (alice)`.
+- shoossh before 0.5.0 doesn't know group grants: it skips the whole file in `authorized_identities.d`, or the line in `authorized_identities`.
 
 **Limiting which accounts shoossh can reach.** Two optional settings apply before any grant counts, so a grant alone can't reach an account the host hasn't opened up:
 
@@ -505,11 +525,11 @@ Role values are matched exactly, case included, as Entra issues them. Role chang
 - The agent signs a PAM challenge only with a PAM certificate, and a PAM certificate signs nothing else. A host requires the PAM scope for PAM and the SSH scope for logins, so a changed client can't use one token for the other.
 - Without the scope, or without consent for it, the agent simply has no PAM certificates: SSH logins carry on, `shoossh status` and the tray say why PAM is unavailable, and every host refuses PAM. Leaving the scope out of the app registration switches PAM off for the whole organisation. Entra refuses an unconsented scope with the same error as a dead refresh token, so for the PAM token the agent never forgets the refresh token on an error.
 
-`shoossh pam-auth` answers PAM's `auth` step for a service, through `pam_exec`: the person authenticates as themselves with their shoossh pass instead of a password. `shoossh-pam` sets it up for sudo. It displaces `/etc/pam.d/sudo` and `/etc/pam.d/sudo-i` with config-package-dev: dpkg diverts sudo's files to `*.shoossh-orig`, and the names become links to the package's `sudo.shoossh` and `sudo-i.shoossh`. Each has `auth sufficient pam_exec.so quiet seteuid stdout /usr/bin/shoossh pam-auth`, then `@include`s sudo's original, so sudo's own rules, and their changes in sudo's upgrades or on Ubuntu, still apply. Other services that run as root can have the same line. `pam-auth` then:
+`shoossh-verifier pam-auth` answers PAM's `auth` step for a service, through `pam_exec`: the person authenticates as themselves with their shoossh pass instead of a password. `shoossh-pam` sets it up for sudo. It displaces `/etc/pam.d/sudo` and `/etc/pam.d/sudo-i` with config-package-dev: dpkg diverts sudo's files to `*.shoossh-orig`, and the names become links to the package's `sudo.shoossh` and `sudo-i.shoossh`. Each has `auth sufficient pam_exec.so quiet seteuid stdout /usr/bin/shoossh-verifier pam-auth`, then `@include`s sudo's original, so sudo's own rules, and their changes in sudo's upgrades or on Ubuntu, still apply. Other services that run as root can have the same line. `pam-auth` then:
 
 1. **As root,** reads `SSH_AUTH_SOCK` from the environment of the program that ran it. `pam_exec` passes only PAM's environment, so it reads `/proc/<ppid>/environ`, after checking that the program was started by `PAM_USER` (its real uid). So it only ever answers for the person asking: a service authenticating another account, as `su` does, gets no answer, and PAM goes on to the password.
 2. **As the user,** connects to that socket. The path is the user's choice, so root doesn't open it for them.
-3. **As the `shoossh` user,** for good, asks the agent for its PAM certificates, with the agent protocol extension `pam-certificates@shoossh.org`, and does with each what `shoossh verify` does for a login as `PAM_USER`, with `verifier.conf`, except that the token must hold the PAM scope (`pam_scope`, by default `pam.login`) rather than the SSH one. A service that raises rights, `privileged_service` (by default `sudo` and `sudo-i`), also needs the privileged certificate, listing `shoossh-privileged`, and a token holding `access.privileged`, whatever the account, unlike for logins. For it, the ordinary certificate isn't even checked. Other services follow the login rules.
+3. **As the `shoossh` user,** for good, asks the agent for its PAM certificates, with the agent protocol extension `pam-certificates@shoossh.org`, and does with each what `shoossh-verifier verify` does for a login as `PAM_USER`, with `verifier.conf`, except that the token must hold the PAM scope (`pam_scope`, by default `pam.login`) rather than the SSH one. A service that raises rights, `privileged_service` (by default `sudo` and `sudo-i`), also needs the privileged certificate, listing `shoossh-privileged`, and a token holding `access.privileged`, whatever the account, unlike for logins. For it, the ordinary certificate isn't even checked. Other services follow the login rules.
 4. Asks the agent to sign a fresh challenge with the certificate's key: SSH strings `pam-auth-v1@shoossh.org`, the host name, the PAM service and the account, a boolean saying whether the request is privileged, 32 random bytes, the host's SSH public keys (`/etc/ssh/ssh_host_{ed25519,ecdsa,rsa}_key`, as a string of strings), and the first key's signature over all of that (SHA-2 for RSA). The helper reads the keys and signs, two challenges of each kind, while it is still root, before dropping to the `shoossh` user, so the host key isn't needed after that. Without a readable host key, the challenge lists none, and the agent can't tell which host asks. The data can't be mistaken for an SSH login request, which starts with a session ID. The agent recognises it, so its pop-up can say what it's for: "Let alice run sudo on web1 without a password", or for another service, "Let alice sign in to polkit-1 on web1 without a password, with privileged access". The privileged flag is in the signed data because both certificates share one key: a signature asked for with the ordinary certificate would verify for the privileged one too, so the agent goes by the flag, not by which certificate is named. The flag is set for a privileged service and whenever the privileged certificate answers. Only a present agent holding the key can answer, so a certificate copied from a log or an earlier login is no use.
 
 It exits 0 to approve, and 1 otherwise, so PAM falls through to the password. The whole check is limited to 45 seconds, a pop-up included.

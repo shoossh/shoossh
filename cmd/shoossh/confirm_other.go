@@ -136,3 +136,8 @@ func askAskpass(title, text string, timeout time.Duration) (agent.Answer, error)
 		return agent.NotShown, err
 	}
 }
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
+}

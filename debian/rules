@@ -45,9 +45,8 @@ override_dh_auto_clean:
 
 override_dh_auto_build:
 	$(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(out)/usr/bin/shoossh ./cmd/shoossh
-	# The helper the verifier runs as root through sudo: a separate, small
-	# program, so that as little code as possible runs as root.
-	$(GO) build -trimpath -ldflags "-s -w -buildid=" -o $(out)/usr/libexec/shoossh/read-identities ./cmd/shoossh-read-identities
+	# What a server runs: none of the client's code.
+	$(GO) build -trimpath -ldflags "$(LDFLAGS)" -o $(out)/usr/bin/shoossh-verifier ./cmd/shoossh-verifier
 
 override_dh_auto_test:
 ifeq (,$(filter nocheck,$(DEB_BUILD_OPTIONS)))

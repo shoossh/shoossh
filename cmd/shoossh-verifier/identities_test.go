@@ -3,6 +3,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
@@ -32,7 +33,10 @@ func fakeSudo(t *testing.T, helperBody string) *verify.Config {
 	old := sudo
 	sudo = write("sudo", `[ "$1" = -n ] && [ "$2" = -- ] || exit 1; shift 2; exec "$@"`+"\n")
 	t.Cleanup(func() { sudo = old })
-	return &verify.Config{AuthorizedIdentities: true, IdentitiesHelper: write("helper", helperBody)}
+	oldSelf := self
+	self = write("helper", "[ \"$1\" = read-identities ] || exit 2; shift\n"+helperBody)
+	t.Cleanup(func() { self = oldSelf })
+	return &verify.Config{AuthorizedIdentities: true}
 }
 
 func TestUserRulesFromHelper(t *testing.T) {
@@ -102,5 +106,38 @@ echo 'privilege="required"'
 	}
 	if len(notes) != 2 {
 		t.Errorf("notes = %q", notes)
+	}
+}
+
+// Groups come through the helper too; anything malformed is dropped.
+func TestUserGroupsFromHelper(t *testing.T) {
+	cfg := fakeSudo(t, `echo "%developers /home/alice/.shoossh/authorized_identities:2"
+echo 'privilege="required" %admins /home/alice/.shoossh/authorized_identities:3'
+echo "%developers"
+echo "%bad,name /x:1"
+`)
+	rules, notes := userRules(context.Background(), cfg, "alice")
+	if len(rules) != 2 || rules[0].Group != "developers" || rules[0].Source != "/home/alice/.shoossh/authorized_identities:2" ||
+		rules[1].Group != "admins" || !rules[1].Options.PrivilegeRequired {
+		t.Errorf("rules = %+v", rules)
+	}
+	if len(notes) != 2 {
+		t.Errorf("notes = %q", notes)
+	}
+}
+
+// What sudo runs as root takes one user name and nothing else.
+func TestReadIdentities(t *testing.T) {
+	for _, args := range [][]string{nil, {"alice", "bob"}, {"--config", "/x"}} {
+		var out, errs bytes.Buffer
+		if code := readIdentities(args, &out, &errs); code != 2 || out.Len() != 0 {
+			t.Errorf("%q: exit %d, %q", args, code, out.String())
+		}
+	}
+	for _, name := range []string{"no-such-user-shoossh", "--help", "../etc", ""} {
+		var out, errs bytes.Buffer
+		if code := readIdentities([]string{name}, &out, &errs); code != helperRefused || out.Len() != 0 || errs.Len() == 0 {
+			t.Errorf("%q: exit %d, %q, %q", name, code, out.String(), errs.String())
+		}
 	}
 }

@@ -22,7 +22,7 @@ flowchart TD
     end
 
     subgraph grantbox ["Authentication"]
-        g1{"Does a grant match the account<br/>being logged in to with the<br/>token's Entra identity (tenant ID<br/>and object ID)? Grants are in:<br/>authorized_identities.d/*.conf,<br/>the account's ~/.shoossh/authorized_identities,<br/>its GECOS field, if gecos_identities is on<br/>and its uid is in gecos_uid_range"}
+        g1{"Does a grant match the account<br/>being logged in to with the<br/>token's Entra identity (tenant ID<br/>and object ID)? Grants are in:<br/>authorized_identities.d/*.conf,<br/>the account's ~/.shoossh/authorized_identities,<br/>its GECOS field, if gecos_identities is on<br/>and its uid is in gecos_uid_range.<br/>The first two can name a Unix group,<br/>for the people its members' GECOS names"}
         g1 -- yes --> gu{"Must the UPN match?<br/>Yes, unless tid_oid_match_only<br/>is yes and the token holds<br/>access.tid_oid_match_only"}
         gu -- yes --> g2{"Does the grant's UPN<br/>match the token's?"}
     end
@@ -97,7 +97,7 @@ flowchart LR
     dropin -- "ignored unless only root can<br/>write to them; a bad file is<br/>skipped whole" --> all["All Entra identities mapped<br/>to the account"]
     home -- "ignored if anyone but the<br/>owner can write to it" --> all
     gecos -- "only for uids in gecos_uid_range<br/>(default UID_MIN to UID_MAX)" --> all
-    all --> match["Each grant names: account, tenant ID,<br/>object ID and UPN; options such as<br/>privilege=required only narrow it"]
+    all --> match["Each grant names: account, tenant ID,<br/>object ID and UPN, or a group whose<br/>members' GECOS gives those; options such as<br/>privilege=required only narrow it"]
 ```
 
 ## Where each setting applies
@@ -110,6 +110,7 @@ flowchart LR
 | `allow` lines | `authorized_identities.d/*.conf` | grants | none |
 | `authorized_identities` | `verifier.conf` | grants from `~/.shoossh` | on |
 | `gecos_identities`, `gecos_uid_range` | `verifier.conf` | grants from the directory | off; `UID_MIN`–`UID_MAX` |
+| `%<group>` in a grant | `authorized_identities.d/*.conf`, `~/.shoossh/authorized_identities` | grants to each member of a Unix group, by their GECOS; needs `gecos_identities yes` | – |
 | `tid_oid_match_only` | `verifier.conf` | lets holders of `access.tid_oid_match_only` in with a mismatched UPN | no |
 | `privilege="required"` | on a grant | makes the login privileged | – |
 | `login_group` | `verifier.conf` | account restriction | none |

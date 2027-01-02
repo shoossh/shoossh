@@ -1,5 +1,4 @@
 debian/.build/root/usr/bin/shoossh usr/bin/
-debian/.build/root/usr/libexec/shoossh/read-identities usr/libexec/shoossh/
 # Starts the tray when someone logs in to a Linux desktop. TryExec skips
 # it once the program is removed, as the conffile itself stays.
 debian/shoossh-tray.desktop etc/xdg/autostart/

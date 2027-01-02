@@ -1,8 +1,6 @@
 package main
 
-import (
-	"testing"
-)
+import "testing"
 
 func TestClientAddress(t *testing.T) {
 	for in, want := range map[string]string{

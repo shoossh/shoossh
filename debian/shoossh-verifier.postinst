@@ -4,7 +4,7 @@ set -e
 
 . /usr/share/debconf/confmodule
 
-SHOOSSH=/usr/bin/shoossh
+VERIFIER=/usr/bin/shoossh-verifier
 CONF_DIR=/etc/shoossh
 CONF=$CONF_DIR/verifier.conf
 CACHE=/var/cache/shoossh
@@ -23,11 +23,11 @@ write_config() {
 	db_get shoossh-verifier/tid_oid_match_only; tid_oid_match_only=$RET
 	db_get shoossh-verifier/login_groups;  login_groups=$RET
 	{
-		echo "# shoossh verifier configuration, read by 'shoossh verify'."
+		echo "# shoossh verifier configuration, read by 'shoossh-verifier verify'."
 		echo "# Written from the answers to 'dpkg-reconfigure shoossh-verifier'."
 		echo "# You may edit it: changes are kept, and loaded as the answers"
 		echo "# when the package is reconfigured. Check it with:"
-		echo "#   shoossh verify --check-config"
+		echo "#   shoossh-verifier verify --check-config"
 		echo
 		echo "tenant   $tenant"
 		for a in $(echo "$audiences" | tr ',' ' '); do echo "audience $a"; done
@@ -66,7 +66,7 @@ write_config() {
 		echo "# privileged_uid_below change what counts as privileged."
 		# Settings the questions don't cover, kept from the current file.
 		if [ -r "$CONF" ]; then
-			kept=$(grep -E '^[[:space:]]*(privileged_group|privileged_user|privileged_uid_below|privileged_service|authorized_identities|identities_helper|identities_dir|gecos_identities|gecos_uid_range|issuer|jwks_uri|scope|pam_scope)[[:space:]]' "$CONF" | grep -Ev '^[[:space:]]*scope[[:space:]]+ssh\.login[[:space:]]*(#.*)?$' || true)
+			kept=$(grep -E '^[[:space:]]*(privileged_group|privileged_user|privileged_uid_below|privileged_service|authorized_identities|identities_dir|gecos_identities|gecos_uid_range|issuer|jwks_uri|scope|pam_scope)[[:space:]]' "$CONF" | grep -Ev '^[[:space:]]*scope[[:space:]]+ssh\.login[[:space:]]*(#.*)?$' || true)
 			if [ -n "$kept" ]; then
 				echo
 				echo "# Kept from the previous file."
@@ -146,7 +146,7 @@ configure_sshd() {
 			echo "# sshd asks shoossh about SSH certificates; keys in authorized_keys keep working."
 		fi
 		cat <<EOF
-AuthorizedKeysCommand $SHOOSSH verify --connection %C %u %k %t
+AuthorizedKeysCommand $VERIFIER verify --connection %C %u %k %t
 AuthorizedKeysCommandUser shoossh
 # Lets shoossh tell the session who logged in (SHOOSSH_TID, SHOOSSH_OID,
 # SHOOSSH_UPN, SHOOSSH_GRANT, SHOOSSH_UPN_CHANGED); no other variables.
@@ -186,7 +186,7 @@ log_warning() {
 # the administrator's decision.
 warn_config() {
 	[ -e "$CONF" ] || [ -L "$CONF" ] || return 0
-	if ! problem=$("$SHOOSSH" verify --check-config --config "$CONF" 2>&1); then
+	if ! problem=$("$VERIFIER" verify --check-config --config "$CONF" 2>&1); then
 		problem=$(echo "$problem" | tr '\n' ' ')
 		log_warning "shoossh refuses every login and sudo approval: $problem"
 		db_subst shoossh-verifier/config_refused reason "$problem"
@@ -199,9 +199,24 @@ nobody has changed $CONF, then, if its owner or permissions are the problem:
   sudo chown root:root $CONF_DIR $CONF
   sudo chmod 755 $CONF_DIR
   sudo chmod 644 $CONF
-  shoossh verify --check-config
+  shoossh-verifier verify --check-config
 EOF
 	fi
+}
+
+# warn_old_commands: report sshd and PAM settings this package doesn't manage
+# that still run the verifier through the shoossh program. They work only
+# while the shoossh package stays installed.
+warn_old_commands() {
+	if [ -x /usr/sbin/sshd ] && /usr/sbin/sshd -T 2>/dev/null | grep -q '^authorizedkeyscommand /usr/bin/shoossh verify'; then
+		log_warning "sshd still runs '/usr/bin/shoossh verify': change it to '$VERIFIER verify' in sshd's configuration. Until then, keep the shoossh package installed."
+	fi
+	for f in /etc/pam.d/*; do
+		case "$f" in */sudo|*/sudo-i|*.shoossh|*.dpkg-*) continue ;; esac
+		if grep -Eqs '^[^#]*/usr/bin/shoossh[[:space:]]+pam-auth' "$f"; then
+			log_warning "$f still runs '/usr/bin/shoossh pam-auth': change it to '$VERIFIER pam-auth'. Until then, keep the shoossh package installed."
+		fi
+	done
 }
 
 unconfigure_sshd() {
@@ -252,7 +267,7 @@ configure)
 	new=$newdir/verifier.conf
 	write_config "$new"
 	chmod 644 "$new"
-	if ! problem=$("$SHOOSSH" verify --check-config --config "$new" 2>&1); then
+	if ! problem=$("$VERIFIER" verify --check-config --config "$new" 2>&1); then
 		echo "shoossh-verifier: the new configuration isn't valid, so $CONF was left as it was:" >&2
 		echo "  $problem" >&2
 		echo "Run 'dpkg-reconfigure shoossh-verifier' to fix it." >&2
@@ -272,6 +287,7 @@ configure)
 	else
 		unconfigure_sshd
 	fi
+	warn_old_commands
 
 	if [ -z "$2" ]; then
 		# A fresh install: nobody has a grant yet.

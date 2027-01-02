@@ -182,3 +182,16 @@ func TestParseOptions(t *testing.T) {
 		t.Error("no options should write nothing")
 	}
 }
+
+func TestReadGroups(t *testing.T) {
+	h := home(t, "%developers the team\nprivilege=\"required\" %server-admins\n%\n%secret,typo\n")
+	rules, warnings, err := ReadAuthorizedIdentities(h, os.Getuid(), rel)
+	file := filepath.Join(h, rel)
+	if err != nil || len(rules) != 2 || rules[0] != (Rule{Group: "developers", Source: file + ":1"}) ||
+		rules[1] != (Rule{Group: "server-admins", Options: Options{PrivilegeRequired: true}, Source: file + ":2"}) {
+		t.Errorf("rules %+v, %v", rules, err)
+	}
+	if len(warnings) != 2 || strings.Contains(strings.Join(warnings, " "), "secret") {
+		t.Errorf("warnings %q", warnings)
+	}
+}

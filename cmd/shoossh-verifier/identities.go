@@ -17,22 +17,22 @@ import (
 // sudo is a variable for tests.
 var sudo = "/usr/bin/sudo"
 
-// helperRefused is shoossh-read-identities' exit status for an unknown user
+// helperRefused is read-identities' exit status for an unknown user
 // or an unsafe file; sudo itself uses 1.
 const helperRefused = 3
 
 // userRules returns the grants in user's authorized_identities file, with
-// notes for the log. It asks the root helper through sudo, as the verifier
+// notes for the log. It runs itself as root through sudo, as read-identities, as the verifier
 // can't usually read other users' home directories; if that isn't set up,
 // it reads the file itself, which works where the file is readable.
 func userRules(ctx context.Context, cfg *verify.Config, user string) (rules []verify.UserRule, notes []string) {
 	if !cfg.AuthorizedIdentities {
 		return nil, nil
 	}
-	if fileExists(sudo) && fileExists(cfg.IdentitiesHelper) {
+	if fileExists(sudo) {
 		ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, sudo, "-n", "--", cfg.IdentitiesHelper, user)
+		cmd := exec.CommandContext(ctx, sudo, "-n", "--", self, readIdentitiesCmd, user)
 		cmd.Env = []string{"PATH=/usr/bin:/bin"}
 		var stdout, stderr bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -56,6 +56,16 @@ func userRules(ctx context.Context, cfg *verify.Config, user string) (rules []ve
 					}
 					line = rest
 				}
+				// or [options] %<group> <file>:<line>
+				if first, source, _ := strings.Cut(line, " "); strings.HasPrefix(first, "%") {
+					group, _, err := authid.ParseGroup(first)
+					if err != nil || source == "" {
+						notes = append(notes, "authorized_identities: unexpected helper output; ignored")
+						continue
+					}
+					rules = append(rules, verify.UserRule{Options: opts, Group: group, Source: source})
+					continue
+				}
 				f := strings.SplitN(line, " ", 3)
 				if len(f) != 3 {
 					notes = append(notes, "authorized_identities: unexpected helper output; ignored")
@@ -72,7 +82,7 @@ func userRules(ctx context.Context, cfg *verify.Config, user string) (rules []ve
 		case errors.As(err, &exit) && exit.ExitCode() == helperRefused:
 			return nil, notes // the helper's verdict, read as root: no fallback
 		default:
-			notes = append(notes, fmt.Sprintf("authorized_identities: sudo %s failed (%v); is /etc/sudoers.d/shoossh installed? Reading the file directly instead", cfg.IdentitiesHelper, err))
+			notes = append(notes, fmt.Sprintf("authorized_identities: sudo %s read-identities failed (%v); is /etc/sudoers.d/shoossh installed? Reading the file directly instead", self, err))
 		}
 	}
 	rules, warnings, err := authid.ReadUser(user)
@@ -80,7 +90,7 @@ func userRules(ctx context.Context, cfg *verify.Config, user string) (rules []ve
 		notes = append(notes, "authorized_identities: "+w)
 	}
 	if errors.Is(err, os.ErrPermission) {
-		notes = append(notes, fmt.Sprintf("authorized_identities: %v. Install the sudo rule for %s, or let the shoossh user read the file", err, cfg.IdentitiesHelper))
+		notes = append(notes, fmt.Sprintf("authorized_identities: %v. Install the sudo rule for %s read-identities, or let the shoossh user read the file", err, self))
 	} else if err != nil {
 		notes = append(notes, "authorized_identities: "+err.Error())
 	}

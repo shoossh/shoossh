@@ -127,6 +127,14 @@ func parseAuthorizedIdentities(r io.Reader, file string) (rules []Rule, warnings
 				continue
 			}
 		}
+		if group, isGroup, err := ParseGroup(f[0]); isGroup {
+			if err != nil {
+				warnings = append(warnings, fmt.Sprintf("%s:%d needs a group's name after the %%; skipped", file, n))
+				continue
+			}
+			rules = append(rules, Rule{Options: opts, Group: group, Source: fmt.Sprintf("%s:%d", file, n)})
+			continue
+		}
 		id, err := Parse(f[0])
 		if err != nil {
 			warnings = append(warnings, fmt.Sprintf("%s:%d is not <tenant-id>:<object-id> <upn>; skipped", file, n))

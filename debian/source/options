@@ -6,7 +6,8 @@ tar-ignore = .e2e
 tar-ignore = dist
 tar-ignore = shoossh.exe
 tar-ignore = debian/.build
-# Local files outside git: a binary from 'go build ./cmd/shoossh' at the
+# Local files outside git: binaries from 'go build ./cmd/shoossh' at the
 # top, and a scratch script.
 tar-ignore = shoossh/shoossh
+tar-ignore = shoossh/shoossh-verifier
 tar-ignore = test-shr.sh

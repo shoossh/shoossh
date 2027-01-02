@@ -1,7 +1,7 @@
 // Package authid reads users' authorized_identities files: the Entra
 // identities, by tenant ID and object ID, allowed to log in as that user.
 //
-// It is the only code the shoossh-read-identities helper runs as root, so it
+// It is the only code 'shoossh-verifier read-identities' runs as root, so it
 // is kept small and imports nothing beyond the standard library and
 // golang.org/x/sys.
 package authid
@@ -59,11 +59,16 @@ func IsGUID(s string) bool {
 //
 //	[options] <tenant-id>:<object-id> <upn> [comment]
 //
+// or, for everyone in a Unix group whose own account says who they are,
+//
+//	[options] %<group> [comment]
+//
 // The identity is the grant. The UPN is a second check: a login also needs
 // the token's UPN to match, so a renamed account stops working until its
 // grants are updated (or a configured app role relaxes the check).
 type Rule struct {
 	Options  Options
+	Group    string // a group's grant; Identity and UPN are then empty
 	Identity Identity
 	UPN      string
 	Source   string // file:line, for the log
@@ -129,6 +134,16 @@ func ValidUPN(s string) bool {
 		}
 	}
 	return true
+}
+
+// ParseGroup parses a grant's %<group>, as sudoers writes it. isGroup
+// reports whether s is meant as one, valid or not.
+func ParseGroup(s string) (group string, isGroup bool, err error) {
+	group, isGroup = strings.CutPrefix(s, "%")
+	if isGroup && !ValidUser(group) {
+		return "", true, fmt.Errorf("%q isn't a %% and a Unix group's name, such as %%developers", s)
+	}
+	return group, isGroup, nil
 }
 
 // ValidUser reports whether name is a plausible Unix user name: letters,

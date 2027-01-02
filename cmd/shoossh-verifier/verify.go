@@ -31,7 +31,7 @@ func newVerifyCmd() *cli.Command {
 		Long: `Check a shoossh SSH certificate offered for a login. sshd runs this as its
 AuthorizedKeysCommand; add to sshd_config:
 
-    AuthorizedKeysCommand /usr/bin/shoossh verify --connection %C %u %k %t
+    AuthorizedKeysCommand /usr/bin/shoossh-verifier verify --connection %C %u %k %t
     AuthorizedKeysCommandUser shoossh
 
 --connection %C (optional) passes the connection's addresses, so the log
@@ -42,9 +42,11 @@ and granted a login as <user>, it prints a cert-authority line for sshd.
 
 Grants name an Entra user by tenant ID and object ID: allow lines in
 /etc/shoossh/authorized_identities.d/*.conf, and the user's own
-~/.shoossh/authorized_identities. The verifier never runs as root; it reads
-private home directories through the small shoossh-read-identities helper,
-which sudo lets the shoossh user run. Otherwise it prints nothing. Decisions are logged to stderr and to
+~/.shoossh/authorized_identities. With gecos_identities on, a grant can name
+a Unix group instead, as %<group>: the people its members' accounts belong to.
+The verifier never runs as root; it reads
+private home directories by running 'shoossh-verifier read-identities' as root,
+which sudo lets the shoossh user do, and which does nothing else. Otherwise it prints nothing. Decisions are logged to stderr and to
 the log file named in the configuration.
 
 The configuration file and its folder must belong to root and not be writable
@@ -81,7 +83,7 @@ With --check-config, it only reads the configuration and reports any error.`,
 			}
 			if os.Geteuid() == 0 {
 				// Nothing here needs root; reading private home
-				// directories is the helper's job.
+				// directories is read-identities' job.
 				logger.Printf("DENY %s: the verifier must not run as root; set AuthorizedKeysCommandUser shoossh", who)
 				return errors.New("denied")
 			}
@@ -144,6 +146,8 @@ func newVerifier(cfg *verify.Config, logger *log.Logger, who string) *verify.Ver
 				notes = append(notes, note)
 			}
 		}
+		rules, groupNotes := expandGroups(cfg, user, rules)
+		notes = append(notes, groupNotes...)
 		account, err := lookupAccount(cfg, user)
 		if err != nil {
 			notes = append(notes, "account lookup: "+err.Error())
@@ -174,6 +178,10 @@ func printConfigSummary(out io.Writer, path string, c *verify.Config) {
 		}
 		if r.File != "" {
 			extra += ", from " + filepath.Base(r.File)
+		}
+		if r.Group != "" {
+			fmt.Fprintf(out, "  allow:      group %s as %s%s\n", r.Group, r.Principal, extra)
+			continue
 		}
 		fmt.Fprintf(out, "  allow:      %s (%s) as %s%s\n", r.Identity, r.UPN, r.Principal, extra)
 	}
@@ -222,8 +230,9 @@ func printConfigSummary(out io.Writer, path string, c *verify.Config) {
 		fillLoginDefs(c)
 		fmt.Fprintf(out, "  GECOS:      grants from tid= oid= upn= in each account's GECOS other field, for uids %s\n", c.GECOSRange())
 	}
+	printGroups(out, c)
 	if c.AuthorizedIdentities {
-		fmt.Fprintf(out, "  per-user:   ~/.shoossh/authorized_identities, read through sudo %s\n", c.IdentitiesHelper)
+		fmt.Fprintf(out, "  per-user:   ~/.shoossh/authorized_identities, read through sudo %s %s\n", self, readIdentitiesCmd)
 	} else {
 		fmt.Fprintln(out, "  per-user:   off")
 	}
@@ -260,6 +269,11 @@ func gecosRule(cfg *verify.Config, user string) (*verify.UserRule, string) {
 	if err != nil {
 		return nil, "GECOS: " + err.Error()
 	}
+	return gecosRuleOf(cfg, user, e)
+}
+
+// gecosRuleOf is gecosRule, for a passwd entry already looked up.
+func gecosRuleOf(cfg *verify.Config, user string, e authid.Entry) (*verify.UserRule, string) {
 	fillLoginDefs(cfg)
 	if r := cfg.GECOSRange(); !r.Contains(e.UID) {
 		if _, ok, _ := verify.GECOSRule(user, e.GECOS); ok {

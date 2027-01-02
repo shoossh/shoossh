@@ -19,13 +19,13 @@ Description: SSH sign-in with proof-of-possession tokens from Microsoft Entra ID
  certificates, through an SSH agent that renews them automatically. Client
  and server keep stock OpenSSH.
  .
- This package contains the shoossh program, both the client (sign-in,
- agent, tray) and the host's token verifier. To set up an SSH host to
- accept shoossh logins, install shoossh-verifier.
+ This package is the client: sign-in, agent and tray, for the computer
+ people log in from. To set up an SSH host to accept shoossh logins,
+ install shoossh-verifier there; it doesn't need this package.
 
 Package: shoossh-verifier
-Architecture: all
-Depends: ${misc:Depends}, shoossh (= ${source:Version}), ucf, adduser
+Architecture: any
+Depends: ${misc:Depends}, ucf, adduser
 Recommends: openssh-server, sudo
 Description: SSH host setup for shoossh token logins
  Sets up an SSH host to accept shoossh logins: SSH certificates carrying
@@ -33,14 +33,14 @@ Description: SSH host setup for shoossh token logins
  Entra tenant, the API, and who may log in as which account (each Entra
  user named by tenant ID and object ID), writes /etc/shoossh/verifier.conf,
  creates the shoossh system user, and points sshd's AuthorizedKeysCommand
- at 'shoossh verify'. Users can also list who may log in as them in
- ~/.shoossh/authorized_identities, read through a small helper that sudo
- lets the verifier run as root.
+ at 'shoossh-verifier verify'. Users can also list who may log in as them in
+ ~/.shoossh/authorized_identities, which the verifier reads as root
+ through sudo.
 
 Package: shoossh-pam
 Architecture: all
 Section: admin
-Depends: ${misc:Depends}, shoossh-verifier (= ${source:Version}), sudo, libpam-modules
+Depends: ${misc:Depends}, shoossh-verifier (= ${binary:Version}), sudo, libpam-modules
 Provides: ${diverted-files}
 Conflicts: ${diverted-files}
 Description: sudo and other PAM services without a password, using a shoossh pass
@@ -57,11 +57,11 @@ Description: sudo and other PAM services without a password, using a shoossh pas
  sudo still comes from sudoers.
  .
  Other PAM services that run as root can use the same check, with
- 'shoossh pam-auth'; it only ever answers for the person asking.
+ 'shoossh-verifier pam-auth'; it only ever answers for the person asking.
 
 Package: shoossh-sshd-test
 Architecture: all
-Depends: ${misc:Depends}, shoossh-verifier (= ${source:Version}), openssh-server, init-system-helpers
+Depends: ${misc:Depends}, shoossh-verifier (= ${binary:Version}), openssh-server, init-system-helpers
 Description: shoossh-only SSH server on port 2222, for testing
  Runs a second sshd, as the shoossh-sshd-test service, on port 2222. It
  accepts only shoossh logins: no authorized_keys and no passwords. The

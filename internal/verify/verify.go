@@ -52,7 +52,8 @@ type Verifier struct {
 	// Account is the account being logged in as, looked up by the caller.
 	Account *Account
 	// Lookup, if set, finds what this host knows about the account being
-	// logged in as: the grants in its authorized_identities file, and the
+	// logged in as: the grants in its authorized_identities file and its
+	// GECOS, those of the members of each group it's granted to, and the
 	// account itself. Its results replace
 	// UserRules and Account. Check calls it only for a token that has
 	// passed every check that needs nothing from this host, so a
@@ -315,7 +316,7 @@ func (v *Verifier) allowed(user string, c *Claims, upn string) (rule, where, not
 	id := identityOf(c)
 	var grants []grant
 	for _, r := range v.Config.Allow {
-		if r.Principal == user {
+		if r.Principal == user && r.Group == "" { // Lookup turns groups into their members
 			where := r.File
 			if where == "" {
 				where = "allow line"
@@ -328,6 +329,9 @@ func (v *Verifier) allowed(user string, c *Claims, upn string) (rule, where, not
 		}
 	}
 	for _, r := range v.UserRules {
+		if r.Group != "" {
+			continue
+		}
 		grants = append(grants, grant{r.Options, r.Identity, r.UPN, r.Source, r.Source})
 	}
 	// An option on any of this identity's grants applies, whichever grant

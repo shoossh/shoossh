@@ -5,7 +5,7 @@ This guide sets up a Debian or Ubuntu server to accept shoossh logins. The serve
 The steps:
 
 1. [Set up Entra](#1-set-up-entra), once for your organisation.
-2. [Install the packages](#2-install-the-packages) on the server.
+2. [Install the package](#2-install-the-package) on the server.
 3. [Grant access](#3-grant-access) to the people who should log in.
 4. [Try it on a test port](#4-try-it-on-a-test-port-optional), if you want to be safe.
 5. [Turn off `authorized_keys`](#5-turn-off-authorized_keys-optional), so shoossh is the only way in with a key.
@@ -20,14 +20,14 @@ Register shoossh in Microsoft Entra ID first, as described in [Registering shoos
 - the **Application ID URI**, such as `api://<application-id>`;
 - the names of any **app roles** you want this server to require.
 
-## 2. Install the packages
+## 2. Install the package
 
-Download `shoossh_<version>_<arch>.deb` and `shoossh-verifier_<version>_all.deb` from the [latest release](https://github.com/shoossh/shoossh/releases/latest), with `SHA256SUMS` to check them (`sha256sum -c SHA256SUMS --ignore-missing`). To build them yourself instead, run `dpkg-buildpackage -us -uc -b` in the source on a Debian machine with its build dependencies (`debhelper`, `config-package-dev` and `golang-1.26-go` from trixie-backports); it doesn't need root, and writes them to the folder above.
+Download `shoossh-verifier_<version>_<arch>.deb` from the [latest release](https://github.com/shoossh/shoossh/releases/latest), with `SHA256SUMS` to check them (`sha256sum -c SHA256SUMS --ignore-missing`). To build it yourself instead, run `dpkg-buildpackage -us -uc -b` in the source on a Debian machine with its build dependencies (`debhelper`, `config-package-dev` and `golang-1.26-go` from trixie-backports); it doesn't need root, and writes the packages to the folder above.
 
-Copy them to the server and install them:
+Copy it to the server and install it. The server doesn't need the `shoossh` package, which is the client:
 
 ```
-sudo apt install ./shoossh_<version>_amd64.deb ./shoossh-verifier_<version>_all.deb
+sudo apt install ./shoossh-verifier_<version>_amd64.deb
 ```
 
 The install asks nothing, and leaves the server as it was: sshd is unchanged until shoossh is configured. To configure it, run:
@@ -52,7 +52,7 @@ It then:
 
 - creates the `shoossh` system user and the `shoossh-users` group;
 - writes `/etc/shoossh/verifier.conf`, after checking it;
-- installs a sudo rule that lets the verifier read users' grant files through a small helper;
+- installs a sudo rule that lets the verifier read users' grant files as root, with a command that does only that;
 - adds `/etc/ssh/sshd_config.d/shoossh.conf` and reloads `sshd`, if you said yes. If `sshd` already has an `AuthorizedKeysCommand`, it leaves `sshd` alone and says so.
 
 To change the answers later:
@@ -61,7 +61,7 @@ To change the answers later:
 sudo dpkg-reconfigure shoossh-verifier
 ```
 
-You can also edit `/etc/shoossh/verifier.conf` by hand. Your changes are kept, and `sudo shoossh verify --check-config` checks the file.
+You can also edit `/etc/shoossh/verifier.conf` by hand. Your changes are kept, and `sudo shoossh-verifier verify --check-config` checks the file.
 
 ### Many servers
 
@@ -79,10 +79,10 @@ shoossh-verifier shoossh-verifier/authorized_keys boolean true
 
 ```
 sudo debconf-set-selections answers.txt
-sudo DEBIAN_FRONTEND=noninteractive apt install ./shoossh_<version>_amd64.deb ./shoossh-verifier_<version>_all.deb
+sudo DEBIAN_FRONTEND=noninteractive apt install ./shoossh-verifier_<version>_amd64.deb
 ```
 
-Keep `/etc/shoossh` and `verifier.conf` owned by root and not writable by anyone else (modes 755 and 644), including when a configuration tool writes them. Otherwise shoossh refuses every login and `sudo` approval. `shoossh verify --check-config` says if anything is wrong.
+Keep `/etc/shoossh` and `verifier.conf` owned by root and not writable by anyone else (modes 755 and 644), including when a configuration tool writes them. Otherwise shoossh refuses every login and `sudo` approval. `shoossh-verifier verify --check-config` says if anything is wrong.
 
 ## 3. Grant access
 
@@ -101,7 +101,7 @@ install -m 644 /dev/stdin /etc/shoossh/authorized_identities.d/ops-team.conf <<'
 allow  root   <tenant-id>:<object-id> alice@example.com
 allow  deploy <tenant-id>:<object-id> bob@example.com
 EOF
-shoossh verify --check-config
+shoossh-verifier verify --check-config
 ```
 
 Each tool can keep its own file, such as `ops-team.conf`, so none overwrites another's grants.
@@ -127,6 +127,21 @@ privilege="required" <tenant-id>:<object-id> alice@example.com
 
 It applies to that person on that account, whichever of their grants lets them in. Other people's grants aren't affected.
 
+**Granting access to a group.** Where each person has an account on the server whose GECOS field says who they are, such as with entra-ldap, a grant can name a Unix group instead of a person. It needs `gecos_identities yes` in `verifier.conf`. Write the group with `%`, as in sudoers, in either place:
+
+```
+allow  deploy %developers
+allow  root   privilege="required" %server-admins
+```
+
+```
+%developers
+```
+
+Everyone whose account is a member of the group can then log in to that account, as themselves: the log names the person and the group. Adding someone to the group is enough; removing them stops new logins, not sessions already open. `shoossh-verifier verify --check-config` lists who each group in the server-wide grants lets in, and why any member is left out.
+
+Whoever can change the group decides who gets in. For `root`, use a group that only root can change, in `/etc/group`. Upgrade a server to 0.5.0 before adding these lines: older versions skip the whole file. [Technical details](technical.md) has the exact rules.
+
 If you set a login group, add each account to it as well, root included if root should be reachable:
 
 ```
@@ -140,7 +155,7 @@ Grants take effect at the next login; nothing needs restarting.
 To try shoossh without any risk to your own access, install `shoossh-sshd-test` too, and answer **No** to *Configure sshd to use the shoossh verifier?*. It runs a second `sshd` on port 2222 that accepts shoossh logins only, and leaves port 22 alone:
 
 ```
-sudo apt install ./shoossh_<version>_amd64.deb ./shoossh-verifier_<version>_all.deb ./shoossh-sshd-test_<version>_all.deb
+sudo apt install ./shoossh-verifier_<version>_amd64.deb ./shoossh-sshd-test_<version>_all.deb
 ssh -p 2222 <account>@<server>
 ```
 
@@ -189,7 +204,7 @@ Decisions go to `/var/log/shoossh.log` as `PAM ALLOW service=sudo …` and `PAM 
 The same check works for other PAM services that run as root and authenticate the person running them, as themselves. Add this line before the service's other `auth` lines in its `/etc/pam.d` file:
 
 ```
-auth sufficient pam_exec.so quiet seteuid stdout /usr/bin/shoossh pam-auth
+auth sufficient pam_exec.so quiet seteuid stdout /usr/bin/shoossh-verifier pam-auth
 ```
 
 shoossh only ever answers for the person asking: the program PAM runs for must have been started by the account being authenticated. A service authenticating someone else's account, as `su` does with the target's password, gets no answer and asks for the password. Services that raise rights should be listed in `verifier.conf`, so they need the privileged certificate and role, like sudo:
@@ -225,7 +240,7 @@ Every login decision is written to `/var/log/shoossh.log`:
 
 ```
 sudo apt remove shoossh-pam                   # sudo asks for passwords only again
-sudo apt remove shoossh-verifier shoossh       # stops sshd asking shoossh; keeps the configuration
+sudo apt remove shoossh-verifier              # stops sshd asking shoossh; keeps the configuration
 sudo apt purge shoossh-verifier                # also removes the configuration, cache and log
 ```
 

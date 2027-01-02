@@ -1,3 +1,28 @@
+shoossh (0.5.0) unstable; urgency=medium
+
+  * A grant can name a Unix group, as %group, in place of a person: in allow
+    lines in /etc/shoossh/authorized_identities.d and in users'
+    ~/.shoossh/authorized_identities. It lets in the people whose accounts
+    the group lists, as their GECOS says, so it needs gecos_identities yes.
+    Upgrade a server before adding one: older versions skip the whole file.
+  * shoossh-verifier verify --check-config lists who each of those groups
+    lets in.
+  * The server's part is now a program of its own, /usr/bin/shoossh-verifier,
+    in the shoossh-verifier package, which no longer needs the shoossh
+    package. So a server runs none of the sign-in, agent or tray code, least
+    of all as root for sudo. Use 'shoossh-verifier verify --check-config' to
+    check the configuration.
+  * The separate read-identities program is gone: shoossh-verifier does its
+    job, still as root through the same narrow sudo rule. identities_helper
+    in verifier.conf is no longer used, and is ignored.
+  * The sshd and sudo settings the packages manage are updated. Others that
+    run 'shoossh verify' or 'shoossh pam-auth' keep working while the shoossh
+    package is installed, and the package reports them.
+  * dpkg may ask about identities.conf and verifier.conf if they were edited:
+    only their comments changed, so keep your own.
+
+ -- David Cureton <david.cureton@dcureton.com>  Sat, 02 Jan 2027 11:06:47 +1100
+
 shoossh (0.4.3) unstable; urgency=medium
 
   * Security: while privileged access is on, shoossh asks about requests

@@ -28,7 +28,6 @@ const DefaultConfigPath = "/etc/shoossh/verifier.conf"
 //	scope     ssh.login                                    (default ssh.login)
 //	pam_scope pam.login                                    (default pam.login)
 //	authorized_identities yes                              (default; or no)
-//	identities_helper /usr/libexec/shoossh/read-identities (default)
 //	identities_dir /etc/shoossh/authorized_identities.d   (default; or none)
 //	gecos_identities no                                    (default; or yes)
 //	gecos_uid_range <min>-[<max>]                          (default UID_MIN-UID_MAX)
@@ -56,6 +55,7 @@ const DefaultConfigPath = "/etc/shoossh/verifier.conf"
 // The server's grants are allow lines,
 //
 //	allow <unix-user> [options] <tenant-id>:<object-id> <upn>
+//	allow <unix-user> [options] %<unix-group>
 //
 // in *.conf files in identities_dir, so that administrators, packages and
 // configuration tools can each keep their own, apart from the settings.
@@ -74,9 +74,9 @@ const DefaultConfigPath = "/etc/shoossh/verifier.conf"
 // file is ignored.
 //
 // The verifier never runs as root. Home directories are often private, so
-// it reads that file through identities_helper, a separate small program
-// that sudo lets the shoossh user run as root, and which does nothing else.
-// Without it, the verifier reads the file itself, which works where the
+// it reads that file by running 'shoossh-verifier read-identities' as root,
+// which sudo lets the shoossh user do, and which does nothing else.
+// Without that, the verifier reads the file itself, which works where the
 // shoossh user can.
 //
 // With gecos_identities yes, an account's passwd entry can also say whose
@@ -89,6 +89,13 @@ const DefaultConfigPath = "/etc/shoossh/verifier.conf"
 // accounts whose uid is in gecos_uid_range, by default UID_MIN to UID_MAX
 // from /etc/login.defs, else 1000-59999, so the directory can't grant root
 // or a system account; the account's other grants are unaffected.
+//
+// That mapping is also how a grant can name a Unix group, in an allow line
+// or a user's authorized_identities: %developers lets in whoever owns an
+// account the group lists, as its GECOS mapping says. The same rules apply
+// to each member's account as to its own GECOS grant, and group grants do
+// nothing unless gecos_identities is yes. Whoever can change the group then
+// decides who may log in.
 //
 // Two restrictions limit which accounts shoossh may log in to at all,
 // whatever the grants say. With login_group, the account must be a member
@@ -109,13 +116,11 @@ type Config struct {
 	Clients   []string
 	Scope     string
 	// PAMScope is the scope a PAM certificate's token must hold, for
-	// 'shoossh pam-auth'; Scope is for SSH logins.
+	// 'shoossh-verifier pam-auth'; Scope is for SSH logins.
 	PAMScope string
 	Allow    []Rule
 	// AuthorizedIdentities turns per-user authorized_identities files on.
 	AuthorizedIdentities bool
-	// IdentitiesHelper reads a user's file as root, through sudo.
-	IdentitiesHelper string
 	// IdentitiesDir holds more allow lines, in *.conf files that
 	// packages and configuration tools can drop in; "none" turns it off.
 	IdentitiesDir string
@@ -153,10 +158,12 @@ type Config struct {
 	CacheDir string
 }
 
-// Rule allows an identity to log in as a Unix user.
+// Rule allows an identity, or a Unix group's members, to log in as a Unix
+// user.
 type Rule struct {
 	Principal string
 	Options   authid.Options
+	Group     string // a group's grant; Identity and UPN are then empty
 	Identity  Identity
 	UPN       string
 	Line      int    // in File
@@ -168,9 +175,6 @@ const DefaultLogPath = "/var/log/shoossh.log"
 
 // DefaultIdentitiesDir is where drop-in grants go.
 const DefaultIdentitiesDir = "/etc/shoossh/authorized_identities.d"
-
-// DefaultIdentitiesHelper is where the packages install the helper.
-const DefaultIdentitiesHelper = "/usr/libexec/shoossh/read-identities"
 
 var tenantRE = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
@@ -226,7 +230,7 @@ func safeConfig(path string, self int) error {
 
 // ParseConfig parses a configuration and applies defaults.
 func ParseConfig(r io.Reader) (*Config, error) {
-	c := &Config{AuthorizedIdentities: true, IdentitiesHelper: DefaultIdentitiesHelper, IdentitiesDir: DefaultIdentitiesDir}
+	c := &Config{AuthorizedIdentities: true, IdentitiesDir: DefaultIdentitiesDir}
 	sc := bufio.NewScanner(r)
 	for n := 1; sc.Scan(); n++ {
 		line := sc.Text()
@@ -282,10 +286,9 @@ func ParseConfig(r io.Reader) (*Config, error) {
 			}
 			c.GECOSUIDs = &r
 		case "identities_helper":
-			if !strings.HasPrefix(f[1], "/") {
-				return nil, fmt.Errorf("line %d: identities_helper must be an absolute path", n)
-			}
-			c.IdentitiesHelper = f[1]
+			// Before 0.5.0, a separate program. Not an error: a file that
+			// still has it mustn't stop logins.
+			c.warn("line %d: identities_helper is no longer used; ignored", n)
 		case "tid_oid_match_only":
 			switch f[1] {
 			case "yes":
@@ -366,26 +369,37 @@ var principalRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]{0,31}\$?$`)
 func validPrincipal(p string) bool { return principalRE.MatchString(p) }
 
 // parseAllow parses the fields of an allow line, line n:
-// allow <unix-user> [options] <tenant-id>:<object-id> <upn>.
+// allow <unix-user> [options] <tenant-id>:<object-id> <upn>, or
+// allow <unix-user> [options] %<unix-group>.
 func parseAllow(f []string, n int) (Rule, error) {
-	want := 4
-	if len(f) > 2 && authid.IsOptions(f[2]) {
-		want = 5
+	options := len(f) > 2 && authid.IsOptions(f[2])
+	who := 2 // the identity's or group's field
+	if options {
+		who = 3
+	}
+	want := who + 2
+	if len(f) > who && strings.HasPrefix(f[who], "%") {
+		want = who + 1
 	}
 	if len(f) != want {
-		return Rule{}, fmt.Errorf("line %d: allow takes <unix-user> [options] <tenant-id>:<object-id> <upn>", n)
+		return Rule{}, fmt.Errorf("line %d: allow takes <unix-user> [options] <tenant-id>:<object-id> <upn>, or <unix-user> [options] %%<group>", n)
 	}
 	if !validPrincipal(f[1]) {
 		return Rule{}, fmt.Errorf("line %d: %q is not a valid Unix user name", n, f[1])
 	}
 	var opts authid.Options
-	if len(f) == 5 {
+	if options {
 		o, err := authid.ParseOptions(f[2])
 		if err != nil {
 			return Rule{}, fmt.Errorf("line %d: %v", n, err)
 		}
 		opts = o
 		f = append(f[:2:2], f[3:]...)
+	}
+	if group, isGroup, err := authid.ParseGroup(f[2]); err != nil {
+		return Rule{}, fmt.Errorf("line %d: %v", n, err)
+	} else if isGroup {
+		return Rule{Principal: f[1], Options: opts, Group: group, Line: n}, nil
 	}
 	id, err := ParseIdentity(f[2])
 	if err != nil {
@@ -459,7 +473,7 @@ func (r UIDRange) Contains(uid int) bool {
 
 // checkTenant refuses a grant for another tenant than the verifier's.
 func (c *Config) checkTenant(r Rule) error {
-	if r.Identity.Tenant != c.Tenant {
+	if r.Group == "" && r.Identity.Tenant != c.Tenant {
 		return fmt.Errorf("allow %s %s: that identity is in tenant %s, but this verifier only accepts tenant %s", r.Principal, r.Identity, r.Identity.Tenant, c.Tenant)
 	}
 	return nil

@@ -33,6 +33,7 @@ type globalFlags struct {
 }
 
 func main() {
+	runMoved()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	root := newRootCmd()
@@ -71,7 +72,7 @@ func newRootCmd() *cli.Command {
 		Version: currentBuild().String(),
 	}
 	root.PersistentFlags().StringVar(&g.dir, "dir", defaultDir(), "directory for the key and settings")
-	root.AddCommand(newLoginCmd(g), newTokenCmd(g), newSSHCertCmd(g), newAgentCmd(g), newStatusCmd(g), newPrivilegedCmd(g), newHostsCmd(g), newLogoutCmd(g), newTrayCmd(g), newVerifyCmd(), newPAMAuthCmd(), newOpenURLCmd(g), newSSHLinksCmd())
+	root.AddCommand(newLoginCmd(g), newTokenCmd(g), newSSHCertCmd(g), newAgentCmd(g), newStatusCmd(g), newPrivilegedCmd(g), newHostsCmd(g), newLogoutCmd(g), newTrayCmd(g), newOpenURLCmd(g), newSSHLinksCmd())
 	return root
 }
 

@@ -38,7 +38,7 @@ func newPAMAuthCmd() *cli.Command {
 		Long: `Check, for a PAM service, the shoossh pass of the person authenticating.
 The shoossh-pam package adds this to /etc/pam.d/sudo and /etc/pam.d/sudo-i:
 
-    auth sufficient pam_exec.so quiet seteuid stdout /usr/bin/shoossh pam-auth
+    auth sufficient pam_exec.so quiet seteuid stdout /usr/bin/shoossh-verifier pam-auth
 
 and other services can have the same line. It answers only for the person
 asking: the PAM user must be the one who started the program asking PAM
@@ -56,7 +56,7 @@ token holding the access.privileged role.
 It exits 0 if all of that passes, so the service goes ahead without a
 password, and 1 otherwise, so PAM asks for the password as usual. It reads
 the calling program's environment as root, connects to the agent as the
-user, and checks the token as the shoossh user, like 'shoossh verify'.`,
+user, and checks the token as the shoossh user, like 'shoossh-verifier verify'.`,
 		Args: cli.NoArgs,
 		// Its own messages are its output; usage text would only confuse.
 		RunE: func(cmd *cli.Command, _ []string) error {

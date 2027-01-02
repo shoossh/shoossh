@@ -318,15 +318,19 @@ func TestGrantsMustBeExplicit(t *testing.T) {
 		"allow root " + tenant + ":" + userOID,                                       // no UPN
 		"allow root " + tenant + ":" + userOID + " not-a-upn",
 		"authorized_identities .shoossh/x",
-		"identities_helper read-identities",
 	} {
 		if _, err := parseTestConfig((base + bad + "\n")); err == nil {
 			t.Errorf("accepted %q", bad)
 		}
 	}
 	c, err := parseTestConfig((base))
-	if err != nil || !c.AuthorizedIdentities || c.IdentitiesHelper != DefaultIdentitiesHelper {
+	if err != nil || !c.AuthorizedIdentities {
 		t.Errorf("defaults: %+v, %v", c, err)
+	}
+	// Gone in 0.5.0: a file that still has it must keep working.
+	c, err = parseTestConfig((base + "identities_helper /usr/libexec/shoossh/read-identities\n"))
+	if err != nil || len(c.Warnings) != 1 || !strings.Contains(c.Warnings[0], "no longer used") {
+		t.Errorf("identities_helper: %v, %v", c, err)
 	}
 	c, err = parseTestConfig((base + "authorized_identities no\n"))
 	if err != nil || c.AuthorizedIdentities {
